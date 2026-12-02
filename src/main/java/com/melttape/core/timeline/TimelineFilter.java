@@ -13,6 +13,8 @@ public record TimelineFilter(
 		String searchText,
 		Set<String> includedWorlds,
 		Set<String> excludedWorlds,
+		Set<String> includedInstances,
+		Set<String> excludedInstances,
 		Set<EntryKind> kinds,
 		String storyId,
 		boolean favoritesOnly,
@@ -30,11 +32,27 @@ public record TimelineFilter(
 		searchText = searchText == null ? "" : searchText.trim();
 		includedWorlds = copyImmutableSet(includedWorlds);
 		excludedWorlds = copyImmutableSet(excludedWorlds);
+		includedInstances = copyImmutableSet(includedInstances);
+		excludedInstances = copyImmutableSet(excludedInstances);
 		kinds = kinds == null || kinds.isEmpty()
 				? Collections.emptySet()
 				: Collections.unmodifiableSet(EnumSet.copyOf(kinds));
 		storyId = storyId == null ? "" : storyId.trim();
 		sortOrder = sortOrder == null ? SortOrder.NEWEST_FIRST : sortOrder;
+	}
+
+	public TimelineFilter(
+			String searchText,
+			Set<String> includedWorlds,
+			Set<String> excludedWorlds,
+			Set<EntryKind> kinds,
+			String storyId,
+			boolean favoritesOnly,
+			Long fromEpochMs,
+			Long toEpochMs,
+			SortOrder sortOrder) {
+		this(searchText, includedWorlds, excludedWorlds, Collections.emptySet(), Collections.emptySet(),
+				kinds, storyId, favoritesOnly, fromEpochMs, toEpochMs, sortOrder);
 	}
 
 	public static Builder builder() {
@@ -62,6 +80,8 @@ public record TimelineFilter(
 		private String searchText = "";
 		private final Set<String> includedWorlds = new LinkedHashSet<>();
 		private final Set<String> excludedWorlds = new LinkedHashSet<>();
+		private final Set<String> includedInstances = new LinkedHashSet<>();
+		private final Set<String> excludedInstances = new LinkedHashSet<>();
 		private final Set<EntryKind> kinds = EnumSet.noneOf(EntryKind.class);
 		private String storyId = "";
 		private boolean favoritesOnly = false;
@@ -104,6 +124,36 @@ public record TimelineFilter(
 			return this;
 		}
 
+		public Builder includeInstance(String instanceId) {
+			if (instanceId != null && !instanceId.isBlank()) {
+				this.includedInstances.add(instanceId.trim());
+			}
+			return this;
+		}
+
+		public Builder includeInstances(Set<String> instanceIds) {
+			this.includedInstances.clear();
+			if (instanceIds != null) {
+				instanceIds.forEach(this::includeInstance);
+			}
+			return this;
+		}
+
+		public Builder excludeInstance(String instanceId) {
+			if (instanceId != null && !instanceId.isBlank()) {
+				this.excludedInstances.add(instanceId.trim());
+			}
+			return this;
+		}
+
+		public Builder excludeInstances(Set<String> instanceIds) {
+			this.excludedInstances.clear();
+			if (instanceIds != null) {
+				instanceIds.forEach(this::excludeInstance);
+			}
+			return this;
+		}
+
 		public Builder kinds(Set<EntryKind> kinds) {
 			this.kinds.clear();
 			if (kinds != null) {
@@ -138,6 +188,8 @@ public record TimelineFilter(
 					this.searchText,
 					this.includedWorlds,
 					this.excludedWorlds,
+					this.includedInstances,
+					this.excludedInstances,
 					this.kinds,
 					this.storyId,
 					this.favoritesOnly,

@@ -1,6 +1,8 @@
 package com.melttape.client.ui.panels;
 
 import com.melttape.client.ui.book.PageFlipAnimator;
+import com.melttape.client.ui.context.ContextMenuOverlay;
+import com.melttape.client.ui.context.ContextMenuOverlay.MenuItem;
 import com.melttape.client.ui.media.JournalSounds;
 import com.melttape.client.ui.media.SbClipTexturePlayer;
 import com.melttape.client.ui.slate.SlateTheme;
@@ -8,6 +10,8 @@ import com.melttape.core.scrapbook.AlbumSessionController;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.storage.EntryKind;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
+import com.melttape.core.storage.WorldSource;
+import com.melttape.core.timeline.TimelineQuery.InstanceSource;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -25,11 +29,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
 /**
- * Windowless bottom horizontal dot-timeline with a floating 3-card Focus Fan
- * hovering above the active or hovered memory node.
+ * Windowless bottom horizontal dot-timeline with Instance/World/Kind filters,
+ * floating 3-card Focus Fan, quick paste/view actions, and drag-to-paste support.
  */
 public final class TimelineRailPanel {
-	private static final int MAX_VISIBLE_DOTS = 14;
+	private static final int MAX_VISIBLE_DOTS = 12;
 	private static final int CENTER_CARD_W = 68;
 	private static final int CENTER_CARD_H = 44;
 	private static final int SIDE_CARD_W = 50;
@@ -46,13 +50,23 @@ public final class TimelineRailPanel {
 
 	private Rect searchTriggerRect = new Rect(0, 0, 0, 0);
 	private Rect favBtnRect = new Rect(0, 0, 0, 0);
+	private Rect instanceBtnRect = new Rect(0, 0, 0, 0);
+	private Rect worldBtnRect = new Rect(0, 0, 0, 0);
+	private Rect kindBtnRect = new Rect(0, 0, 0, 0);
 	private Rect scrollLeftRect = new Rect(0, 0, 0, 0);
 	private Rect scrollRightRect = new Rect(0, 0, 0, 0);
 	private Rect trackBounds = new Rect(0, 0, 0, 0);
 	private Rect fanBounds = new Rect(0, 0, 0, 0);
+	private Rect activeFanViewRect = new Rect(0, 0, 0, 0);
+	private Rect activeFanPasteRect = new Rect(0, 0, 0, 0);
 
 	private final List<NodeHit> nodeHits = new ArrayList<>();
 	private final List<NodeHit> fanCardHits = new ArrayList<>();
+
+	private String draggingEntryId = "";
+	private double dragStartX;
+	private double dragStartY;
+	private boolean dragThresholdCrossed = false;
 
 	public boolean isSearchFocused() {
 		return this.searchFocused;
@@ -60,6 +74,39 @@ public final class TimelineRailPanel {
 
 	public void unfocusSearch(Screen owner) {
 		setSearchFocused(owner, false);
+	}
+
+	public Rect instanceBtnRect() {
+		return this.instanceBtnRect;
+	}
+
+	public Rect worldBtnRect() {
+		return this.worldBtnRect;
+	}
+
+	public Rect kindBtnRect() {
+		return this.kindBtnRect;
+	}
+
+	public Rect activeFanPasteRect() {
+		return this.activeFanPasteRect;
+	}
+
+	public Rect activeFanViewRect() {
+		return this.activeFanViewRect;
+	}
+
+	public boolean isActivelyDragging() {
+		return !this.draggingEntryId.isEmpty() && this.dragThresholdCrossed;
+	}
+
+	public String draggingEntryId() {
+		return this.draggingEntryId;
+	}
+
+	public void clearDrag() {
+		this.draggingEntryId = "";
+		this.dragThresholdCrossed = false;
 	}
 
 	private void setSearchFocused(Screen owner, boolean focused) {
@@ -85,14 +132,14 @@ public final class TimelineRailPanel {
 		this.scrollLeftRect = new Rect(0, 0, 0, 0);
 		this.scrollRightRect = new Rect(0, 0, 0, 0);
 		this.fanBounds = new Rect(0, 0, 0, 0);
+		this.activeFanViewRect = new Rect(0, 0, 0, 0);
+		this.activeFanPasteRect = new Rect(0, 0, 0, 0);
 
-		// Left inline filter cluster (search icon + underline text + favorite star)
+		// Left inline filter cluster: Search · ★ · Instance · World · Kind
 		int filterX = rail.x();
 		int filterY = rail.y() + 4;
-		int favW = 12;
-		int searchW = Math.min(92, Math.max(52, rail.width() / 5));
+		int searchW = Math.min(62, Math.max(46, rail.width() / 9));
 		this.searchTriggerRect = new Rect(filterX, filterY, searchW, 13);
-		this.favBtnRect = new Rect(this.searchTriggerRect.right() + 4, filterY, favW, 13);
 
 		String searchVal = controller.searchText();
 		boolean showInputLine = this.searchFocused || !searchVal.isEmpty();
@@ -113,13 +160,48 @@ public final class TimelineRailPanel {
 			graphics.text(font, hint, filterX + 12, filterY + 2, hoverSearch ? 0xFFE2E8F0 : 0x99CBD5E1, true);
 		}
 
+		this.favBtnRect = new Rect(this.searchTriggerRect.right() + 3, filterY, 12, 13);
 		boolean fav = controller.isFavoritesOnly();
 		boolean hoverFav = this.favBtnRect.contains(mouseX, mouseY);
 		int starColor = fav ? SlateTheme.WARNING : (hoverFav ? 0xFFFDE68A : 0xAAFFFFFF);
 		graphics.text(font, "★", this.favBtnRect.x() + 2, filterY + 2, starColor, true);
 
+		int chipX = this.favBtnRect.right() + 4;
+		// Instance filter chip
+		String instFilter = controller.activeInstanceFilterId();
+		String instLabel = instFilter.isEmpty()
+				? Component.translatable("melt_tape.filter.instance").getString()
+				: controller.distinctInstances().stream()
+						.filter(i -> i.instanceId().equals(instFilter))
+						.map(InstanceSource::displayName)
+						.findFirst()
+						.orElse(instFilter);
+		this.instanceBtnRect = drawFilterChip(graphics, font, chipX, filterY, "⊞ " + instLabel, 54,
+				!instFilter.isEmpty(), mouseX, mouseY);
+		chipX = this.instanceBtnRect.right() + 3;
+
+		// World filter chip
+		String worldFilter = controller.activeWorldFilterId();
+		String worldLabel = worldFilter.isEmpty()
+				? Component.translatable("melt_tape.filter.world").getString()
+				: controller.distinctWorlds().stream()
+						.filter(w -> w.worldId().equals(worldFilter))
+						.map(WorldSource::displayName)
+						.findFirst()
+						.orElse(worldFilter);
+		this.worldBtnRect = drawFilterChip(graphics, font, chipX, filterY, "◈ " + worldLabel, 54,
+				!worldFilter.isEmpty(), mouseX, mouseY);
+		chipX = this.worldBtnRect.right() + 3;
+
+		// Kind filter chip (All / Clips / Photos)
+		EntryKind kindFilter = controller.activeKindFilter();
+		String kindKey = kindFilter == EntryKind.CLIP ? "melt_tape.filter.kind_clips"
+				: (kindFilter == EntryKind.PHOTO ? "melt_tape.filter.kind_photos" : "melt_tape.filter.kind_all");
+		this.kindBtnRect = drawFilterChip(graphics, font, chipX, filterY,
+				Component.translatable(kindKey).getString(), 38, kindFilter != null, mouseX, mouseY);
+
 		// Horizontal timeline track on the right of the filter cluster
-		int trackX0 = this.favBtnRect.right() + 12;
+		int trackX0 = this.kindBtnRect.right() + 10;
 		int trackX1 = rail.right() - 4;
 		this.trackBounds = new Rect(trackX0, rail.y(), Math.max(40, trackX1 - trackX0), rail.height());
 		int lineY = rail.y() + 8;
@@ -169,18 +251,13 @@ public final class TimelineRailPanel {
 		}
 
 		// Anchor nodes from the left start of the track so the first moment sits at the beginning
-		int step = visibleCount <= 1 ? 0 : Math.min(58, nodesAreaW / (visibleCount - 1));
+		int step = visibleCount <= 1 ? 0 : Math.min(54, nodesAreaW / (visibleCount - 1));
 		int startX = nodesAreaX0;
 
-		// Full horizontal track line
-		int lineLeft = trackX0 + arrowSpace;
-		int lineRight = trackX1 - arrowSpace;
-		graphics.fill(lineLeft, lineY + 1, lineRight, lineY + 2, 0x33000000);
-		graphics.fill(lineLeft, lineY, lineRight, lineY + 1, 0x55FFFFFF);
+		graphics.fill(trackX0 + arrowSpace, lineY + 1, trackX1 - arrowSpace, lineY + 2, 0x33000000);
+		graphics.fill(trackX0 + arrowSpace, lineY, trackX1 - arrowSpace, lineY + 1, 0x55FFFFFF);
 
 		String activeHover = "";
-
-		// First pass: compute node positions & check hover
 		int[] nodeXs = new int[visibleCount];
 		for (int i = 0; i < visibleCount; i++) {
 			int nx = startX + i * step;
@@ -193,7 +270,6 @@ public final class TimelineRailPanel {
 			}
 		}
 
-		// Determine which entry is currently focused by the floating Focus Fan
 		String focusId = !activeHover.isEmpty() ? activeHover
 				: (!this.hoveredEntryId.isEmpty() && containsEntry(entries, this.hoveredEntryId) ? this.hoveredEntryId : selectedId);
 		if (focusId.isEmpty()) {
@@ -205,7 +281,6 @@ public final class TimelineRailPanel {
 			focusId = entries.get(focusIndex).id;
 		}
 
-		// Draw nodes + date ticks along the horizontal axis
 		for (int i = 0; i < visibleCount; i++) {
 			ScrapbookEntryMetadata entry = entries.get(this.scrollOffset + i);
 			int nx = nodeXs[i];
@@ -232,18 +307,16 @@ public final class TimelineRailPanel {
 					isFocus ? 0xFFFFFFFF : (isSel ? 0xFFE2E8F0 : 0x99CBD5E1), true);
 		}
 
-		// Compute Focus Fan anchor X above the focused node
 		int fanAnchorX = rail.x() + rail.width() / 2;
 		if (focusIndex >= this.scrollOffset && focusIndex < this.scrollOffset + visibleCount) {
 			fanAnchorX = nodeXs[focusIndex - this.scrollOffset];
 		}
-		int minFanX = Math.max(rail.x() + 74, trackX0 + 52);
+		int minFanX = Math.max(rail.x() + 74, trackX0 + 36);
 		int maxFanX = Math.max(minFanX, rail.right() - 74);
 		fanAnchorX = Math.max(minFanX, Math.min(maxFanX, fanAnchorX));
 
-		renderFocusFan(graphics, font, entries, focusIndex, fanAnchorX, lineY - 5, selectedId, controller, player);
+		renderFocusFan(graphics, font, entries, focusIndex, fanAnchorX, lineY - 5, selectedId, controller, player, mouseX, mouseY);
 
-		// Keep fan alive while cursor is inside the fan cards too
 		if (activeHover.isEmpty() && this.fanBounds.contains(mouseX, mouseY)) {
 			for (int i = this.fanCardHits.size() - 1; i >= 0; i--) {
 				if (this.fanCardHits.get(i).rect().contains(mouseX, mouseY)) {
@@ -258,6 +331,29 @@ public final class TimelineRailPanel {
 		this.hoveredEntryId = activeHover;
 	}
 
+	private static Rect drawFilterChip(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			int x,
+			int y,
+			String rawText,
+			int maxW,
+			boolean active,
+			int mouseX,
+			int mouseY) {
+		String ell = SlateTheme.ellipsize(font, rawText, maxW - 8);
+		int w = Math.min(maxW, Math.max(24, font.width(ell) + 8));
+		Rect rect = new Rect(x, y, w, 13);
+		boolean hovered = rect.contains(mouseX, mouseY);
+		int bg = active ? 0xCC1E3A5F : (hovered ? 0xBB1E293B : 0x880F172A);
+		int border = active ? SlateTheme.ACCENT_CYAN : (hovered ? 0xFFE2E8F0 : 0x55CBD5E1);
+		graphics.fill(rect.x(), rect.y(), rect.right(), rect.bottom(), bg);
+		graphics.outline(rect.x(), rect.y(), rect.width(), rect.height(), border);
+		graphics.text(font, ell, rect.x() + 4, rect.y() + 2,
+				active ? SlateTheme.ACCENT_CYAN : 0xFFE2E8F0, true);
+		return rect;
+	}
+
 	private void renderFocusFan(
 			GuiGraphicsExtractor graphics,
 			Font font,
@@ -267,7 +363,9 @@ public final class TimelineRailPanel {
 			int bottomY,
 			String selectedId,
 			AlbumSessionController controller,
-			SbClipTexturePlayer player) {
+			SbClipTexturePlayer player,
+			int mouseX,
+			int mouseY) {
 		int centerX0 = centerX - CENTER_CARD_W / 2;
 		int centerY0 = bottomY - CENTER_CARD_H;
 
@@ -299,6 +397,28 @@ public final class TimelineRailPanel {
 		drawFanCard(graphics, font, centerRect, focusEntry, 0.0f, true,
 				Objects.equals(focusEntry.id, selectedId), controller, player);
 		this.fanCardHits.add(new NodeHit(centerRect, focusEntry.id, focusIdx));
+
+		// Quick action pills on active Focus Fan card when browsing a Story Book
+		if (controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK) {
+			this.activeFanPasteRect = new Rect(centerRect.right() - 14, centerRect.y() + 2, 12, 11);
+			this.activeFanViewRect = new Rect(this.activeFanPasteRect.x() - 13, centerRect.y() + 2, 12, 11);
+
+			boolean hoverPaste = this.activeFanPasteRect.contains(mouseX, mouseY);
+			graphics.fill(this.activeFanPasteRect.x(), this.activeFanPasteRect.y(),
+					this.activeFanPasteRect.right(), this.activeFanPasteRect.bottom(),
+					hoverPaste ? SlateTheme.ACCENT_CYAN : 0xD00F172A);
+			graphics.outline(this.activeFanPasteRect.x(), this.activeFanPasteRect.y(), 12, 11, SlateTheme.ACCENT_CYAN);
+			graphics.text(font, "+", this.activeFanPasteRect.x() + 3, this.activeFanPasteRect.y() + 2,
+					hoverPaste ? 0xFF0F172A : 0xFFF8FAFC, false);
+
+			boolean hoverView = this.activeFanViewRect.contains(mouseX, mouseY);
+			graphics.fill(this.activeFanViewRect.x(), this.activeFanViewRect.y(),
+					this.activeFanViewRect.right(), this.activeFanViewRect.bottom(),
+					hoverView ? 0xFFFDE68A : 0xD00F172A);
+			graphics.outline(this.activeFanViewRect.x(), this.activeFanViewRect.y(), 12, 11, 0xFFCBD5E1);
+			graphics.text(font, "👁", this.activeFanViewRect.x() + 2, this.activeFanViewRect.y() + 2,
+					hoverView ? 0xFF0F172A : 0xFFF8FAFC, false);
+		}
 	}
 
 	private static void drawFanCard(
@@ -319,7 +439,6 @@ public final class TimelineRailPanel {
 			graphics.pose().rotateAbout((float) Math.toRadians(tiltDeg), cx, cy);
 		}
 		try {
-			// Drop shadow
 			graphics.fill(rect.x() + 2, rect.y() + 2, rect.right() + 2, rect.bottom() + 2, 0x44000000);
 			int border = selected ? SlateTheme.ACCENT_CYAN : (focused ? 0xFFF8FAFC : 0xFFD6CBB4);
 			SlateTheme.drawCard(graphics, rect.x(), rect.y(), rect.width(), rect.height(), 0xFFFAF6EE, border);
@@ -369,20 +488,71 @@ public final class TimelineRailPanel {
 			Rect rail,
 			Screen owner,
 			AlbumSessionController controller,
-			PageFlipAnimator flipAnimator) {
+			PageFlipAnimator flipAnimator,
+			ContextMenuOverlay contextMenu,
+			Font font,
+			int screenW,
+			int screenH) {
 		boolean inZone = rail.contains(mouseX, mouseY) || this.fanBounds.contains(mouseX, mouseY);
 		if (!inZone) {
 			setSearchFocused(owner, false);
 			return false;
 		}
+
+		// Right-click on filter chips clears them immediately
+		if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
+			if (this.instanceBtnRect.contains(mouseX, mouseY)) {
+				controller.setActiveInstanceFilterId("");
+				this.scrollOffset = 0;
+				JournalSounds.playClick();
+				return true;
+			}
+			if (this.worldBtnRect.contains(mouseX, mouseY)) {
+				controller.setActiveWorldFilterId("");
+				this.scrollOffset = 0;
+				JournalSounds.playClick();
+				return true;
+			}
+			if (this.kindBtnRect.contains(mouseX, mouseY)) {
+				controller.clearKindFilter();
+				this.scrollOffset = 0;
+				JournalSounds.playClick();
+				return true;
+			}
+			return false;
+		}
+
 		if (button != InputConstants.MOUSE_BUTTON_LEFT) {
 			return false;
 		}
 
-		// Fan cards sit highest — check top-to-bottom first
+		// Active Focus Fan quick buttons when in Story Book mode
+		if (controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK) {
+			if (this.activeFanPasteRect.contains(mouseX, mouseY) && !this.fanCardHits.isEmpty()) {
+				String entryId = this.fanCardHits.get(this.fanCardHits.size() - 1).entryId();
+				if (controller.pasteMomentIntoStory(entryId, controller.activeStoryBookId())) {
+					JournalSounds.playPlaceWidget();
+				}
+				return true;
+			}
+			if (this.activeFanViewRect.contains(mouseX, mouseY) && !this.fanCardHits.isEmpty()) {
+				String entryId = this.fanCardHits.get(this.fanCardHits.size() - 1).entryId();
+				controller.openMomentsViewForEntry(entryId);
+				if (flipAnimator != null) {
+					flipAnimator.trigger(-1);
+				}
+				return true;
+			}
+		}
+
+		// Fan cards sit highest — select + arm drag-to-paste
 		for (int i = this.fanCardHits.size() - 1; i >= 0; i--) {
 			NodeHit hit = this.fanCardHits.get(i);
 			if (hit.rect().contains(mouseX, mouseY)) {
+				this.draggingEntryId = hit.entryId();
+				this.dragStartX = mouseX;
+				this.dragStartY = mouseY;
+				this.dragThresholdCrossed = false;
 				selectEntryWithFlip(controller, hit.entryId(), flipAnimator);
 				return true;
 			}
@@ -397,6 +567,71 @@ public final class TimelineRailPanel {
 
 		if (this.favBtnRect.contains(mouseX, mouseY)) {
 			controller.toggleFavoritesOnly();
+			this.scrollOffset = 0;
+			JournalSounds.playClick();
+			return true;
+		}
+
+		if (this.instanceBtnRect.contains(mouseX, mouseY) && contextMenu != null) {
+			List<MenuItem> items = new ArrayList<>();
+			items.add(MenuItem.header(Component.translatable("melt_tape.filter.instance")));
+			String cur = controller.activeInstanceFilterId();
+			items.add(MenuItem.colored(
+					Component.translatable("melt_tape.filter.all_instances"),
+					cur.isEmpty() ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY,
+					() -> {
+						if (!cur.isEmpty()) {
+							controller.setActiveInstanceFilterId("");
+						}
+						this.scrollOffset = 0;
+					}));
+			for (InstanceSource inst : controller.distinctInstances()) {
+				int count = controller.countEntriesInInstance(inst.instanceId());
+				boolean active = Objects.equals(cur, inst.instanceId());
+				items.add(MenuItem.colored(
+						Component.literal((active ? "✓ " : "") + inst.displayName() + " (" + count + ")"),
+						active ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY,
+						() -> {
+							controller.setActiveInstanceFilterId(inst.instanceId());
+							this.scrollOffset = 0;
+						}));
+			}
+			contextMenu.open(this.instanceBtnRect.x(), this.instanceBtnRect.y(), items, font, screenW, screenH);
+			JournalSounds.playClick();
+			return true;
+		}
+
+		if (this.worldBtnRect.contains(mouseX, mouseY) && contextMenu != null) {
+			List<MenuItem> items = new ArrayList<>();
+			items.add(MenuItem.header(Component.translatable("melt_tape.filter.world")));
+			String cur = controller.activeWorldFilterId();
+			items.add(MenuItem.colored(
+					Component.translatable("melt_tape.filter.all_worlds"),
+					cur.isEmpty() ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY,
+					() -> {
+						if (!cur.isEmpty()) {
+							controller.setActiveWorldFilterId("");
+						}
+						this.scrollOffset = 0;
+					}));
+			for (WorldSource world : controller.distinctWorlds()) {
+				int count = controller.countEntriesInWorld(world.worldId());
+				boolean active = Objects.equals(cur, world.worldId());
+				items.add(MenuItem.colored(
+						Component.literal((active ? "✓ " : "") + world.displayName() + " (" + count + ")"),
+						active ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY,
+						() -> {
+							controller.setActiveWorldFilterId(world.worldId());
+							this.scrollOffset = 0;
+						}));
+			}
+			contextMenu.open(this.worldBtnRect.x(), this.worldBtnRect.y(), items, font, screenW, screenH);
+			JournalSounds.playClick();
+			return true;
+		}
+
+		if (this.kindBtnRect.contains(mouseX, mouseY)) {
+			controller.cycleKindFilter();
 			this.scrollOffset = 0;
 			JournalSounds.playClick();
 			return true;
@@ -427,6 +662,19 @@ public final class TimelineRailPanel {
 		return false;
 	}
 
+	public boolean mouseDragged(double mouseX, double mouseY) {
+		if (this.draggingEntryId.isEmpty()) {
+			return false;
+		}
+		if (!this.dragThresholdCrossed) {
+			double dist = Math.hypot(mouseX - this.dragStartX, mouseY - this.dragStartY);
+			if (dist >= 6.0) {
+				this.dragThresholdCrossed = true;
+			}
+		}
+		return true;
+	}
+
 	private static void selectEntryWithFlip(
 			AlbumSessionController controller,
 			String nextId,
@@ -436,7 +684,8 @@ public final class TimelineRailPanel {
 		int prevIdx = indexOfEntry(entries, prevId);
 		int nextIdx = indexOfEntry(entries, nextId);
 		controller.selectEntry(nextId);
-		if (!Objects.equals(prevId, nextId) && flipAnimator != null) {
+		if (controller.viewMode() == AlbumSessionController.ViewMode.MOMENTS
+				&& !Objects.equals(prevId, nextId) && flipAnimator != null) {
 			flipAnimator.trigger(nextIdx < prevIdx ? -1 : 1);
 		} else {
 			JournalSounds.playClick();

@@ -89,6 +89,16 @@ class CrossInstanceLibraryTest {
 		assertEquals(1, stories.size());
 		assertEquals("Поход в Энд", stories.get(0).title);
 
+		// Story Book persistence & legacy migration from entryIds
+		CanvasBook migratedStoryBook = library.loadStoryBook(story);
+		assertEquals(2, migratedStoryBook.pageCount());
+		assertEquals(1, migratedStoryBook.page(0).widgets.size());
+		assertEquals("mem_001", migratedStoryBook.page(0).widgets.get(0).properties.get("entryId"));
+		migratedStoryBook.addSpread();
+		library.saveStoryBook("story_end", migratedStoryBook);
+		assertEquals(4, library.loadStoryBook(story).pageCount());
+		assertTrue(library.deleteStoryDirectory("story_end"));
+
 		assertTrue(library.deleteEntry("mem_001"));
 		assertFalse(library.deleteEntry("mem_001"));
 		assertTrue(library.loadEntry("mem_001").isEmpty());

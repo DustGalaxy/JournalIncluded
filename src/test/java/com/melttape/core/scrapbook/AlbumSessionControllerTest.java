@@ -165,12 +165,28 @@ class AlbumSessionControllerTest {
 				.filter(w -> "note_2".equals(w.id)).findFirst().orElseThrow();
 		assertEquals(0.4, moved.x, 0.0001);
 
+		// Instance, World, and Kind filters on bottom timeline
+		assertEquals(1, controller.distinctInstances().size());
+		controller.setActiveWorldFilterId("sp_creative");
+		assertEquals(0, controller.filteredEntries().size()); // sp_creative was excluded above
+		controller.setActiveWorldFilterId("");
+		assertEquals(1, controller.filteredEntries().size());
+		controller.cycleKindFilter(); // CLIP
+		assertEquals(0, controller.filteredEntries().size()); // entry_1 is PHOTO
+		controller.cycleKindFilter(); // PHOTO
+		assertEquals(1, controller.filteredEntries().size());
+		controller.clearKindFilter();
+
+		// 3-entity separation: Story Book has its own book while timeline browses Moments
 		String storyId = controller.createStory("Dragons").id;
+		assertEquals(AlbumSessionController.ViewMode.STORY_BOOK, controller.viewMode());
+		assertEquals(0, controller.storyEntryCount(storyId));
+		assertEquals(true, controller.pasteMomentIntoActiveStory("entry_1", 0, 0.45, 0.45));
 		assertEquals(1, controller.storyEntryCount(storyId));
 		controller.toggleEntryInStory("entry_1", storyId);
 		assertEquals(0, controller.storyEntryCount(storyId));
-		controller.toggleEntryInStory("entry_1", storyId);
-		assertEquals(1, controller.storyEntryCount(storyId));
+		controller.openMomentsView();
+		assertEquals(AlbumSessionController.ViewMode.MOMENTS, controller.viewMode());
 		controller.deleteStory(storyId);
 		assertEquals(true, controller.stories().stream().noneMatch(s -> storyId.equals(s.id)));
 

@@ -77,6 +77,10 @@ public final class MeltTapeScreen extends Screen {
 		return this.contextMenu;
 	}
 
+	public TimelineRailPanel timelinePanel() {
+		return this.timelinePanel;
+	}
+
 	@Override
 	protected void init() {
 		super.init();
@@ -116,9 +120,38 @@ public final class MeltTapeScreen extends Screen {
 		this.timelinePanel.render(graphics, this.font, this.layout.timelineRail(), this.controller,
 				this.clipPlayer, mouseX, mouseY);
 
+		// Drag-to-paste ghost preview when dragging a Moment card onto a Story Book
+		if (this.timelinePanel.isActivelyDragging()
+				&& !this.controller.isSettingsOpen()
+				&& this.controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK) {
+			renderTimelineDragGhost(graphics, mouseX, mouseY);
+		}
+
 		// Render context menu & inline editor last so they sit above every widget and handle
 		this.contextMenu.render(graphics, this.font, mouseX, mouseY);
 		this.inlineEditor.render(graphics, this.font, this.width, this.height, mouseX, mouseY);
+	}
+
+	private void renderTimelineDragGhost(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+		int gx = mouseX - 24;
+		int gy = mouseY - 17;
+		int gw = 48;
+		int gh = 34;
+		graphics.fill(gx + 2, gy + 2, gx + gw + 2, gy + gh + 2, 0x55000000);
+		SlateTheme.drawCard(graphics, gx, gy, gw, gh, 0xEEFAF6EE, SlateTheme.ACCENT_CYAN);
+		String dragId = this.timelinePanel.draggingEntryId();
+		var found = this.controller.allEntries().stream()
+				.filter(e -> e.id.equals(dragId))
+				.findFirst();
+		if (found.isPresent()) {
+			var thumbId = this.clipPlayer.thumbTextureIdFor(this.controller.library(), found.get());
+			if (thumbId != null) {
+				graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, thumbId,
+						gx + 3, gy + 3, 0.0f, 0.0f, gw - 6, gh - 12, gw - 6, gh - 12);
+			}
+			String cap = SlateTheme.ellipsize(this.font, "+ " + found.get().title, gw - 6);
+			graphics.text(this.font, cap, gx + 3, gy + gh - 9, 0xFF0F172A, false);
+		}
 	}
 
 	private void renderCornerControls(GuiGraphicsExtractor graphics, Rect header, int mouseX, int mouseY) {
@@ -185,7 +218,7 @@ public final class MeltTapeScreen extends Screen {
 		}
 
 		if (this.timelinePanel.mouseClicked(mx, my, button, this.layout.timelineRail(),
-				this, this.controller, this.flipAnimator)) {
+				this, this.controller, this.flipAnimator, this.contextMenu, this.font, this.width, this.height)) {
 			return true;
 		}
 
@@ -205,6 +238,9 @@ public final class MeltTapeScreen extends Screen {
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+		if (this.timelinePanel.mouseDragged(event.x(), event.y())) {
+			return true;
+		}
 		if (!this.controller.isSettingsOpen() && this.layout != null
 				&& this.bookPanel.mouseDragged(event.x(), event.y(), this.layout, this.controller)) {
 			return true;
@@ -214,6 +250,35 @@ public final class MeltTapeScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
+		if (this.timelinePanel.isActivelyDragging()) {
+			String dragId = this.timelinePanel.draggingEntryId();
+			this.timelinePanel.clearDrag();
+			if (!this.controller.isSettingsOpen()
+					&& this.controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK
+					&& this.layout != null) {
+				double mx = event.x();
+				double my = event.y();
+				int targetPage = -1;
+				Rect pageRect = null;
+				if (this.layout.leftPage().contains(mx, my)) {
+					targetPage = this.controller.leftPageIndex();
+					pageRect = this.layout.leftPage();
+				} else if (this.layout.rightPage().contains(mx, my)) {
+					targetPage = this.controller.rightPageIndex();
+					pageRect = this.layout.rightPage();
+				}
+				if (targetPage >= 0 && pageRect != null) {
+					double nx = BookLayoutCalculator.screenToPageX(pageRect, mx);
+					double ny = BookLayoutCalculator.screenToPageY(pageRect, my);
+					if (this.controller.pasteMomentIntoActiveStory(dragId, targetPage, nx, ny)) {
+						JournalSounds.playPlaceWidget();
+					}
+					return true;
+				}
+			}
+			return true;
+		}
+		this.timelinePanel.clearDrag();
 		if (!this.controller.isSettingsOpen() && this.bookPanel.mouseReleased(this.controller)) {
 			return true;
 		}

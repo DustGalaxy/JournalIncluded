@@ -14,6 +14,9 @@ public final class StoryCollection {
 	public String coverEntryId = "";
 	public int accentHex = 0xFF5A9DF2;
 	public long createdEpochMs = 0L;
+	public String coverStyle = "";
+	public String paperStyle = "";
+	public String musicTrackId = "";
 	public List<String> entryIds = new ArrayList<>();
 
 	public StoryCollection() {
@@ -39,6 +42,9 @@ public final class StoryCollection {
 		this.id = this.id == null ? "" : this.id.trim();
 		this.title = this.title == null ? "" : this.title.trim();
 		this.coverEntryId = this.coverEntryId == null ? "" : this.coverEntryId.trim();
+		this.coverStyle = this.coverStyle == null ? "" : this.coverStyle.trim();
+		this.paperStyle = this.paperStyle == null ? "" : this.paperStyle.trim();
+		this.musicTrackId = this.musicTrackId == null ? "" : this.musicTrackId.trim();
 		if (this.createdEpochMs < 0L) {
 			this.createdEpochMs = 0L;
 		}

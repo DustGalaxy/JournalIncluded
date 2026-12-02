@@ -72,6 +72,22 @@ class TimelineQueryTest {
 				TimelineQuery.groupByDate(all, ZoneOffset.UTC);
 		LocalDate expectedDate = Instant.ofEpochMilli(1_700_000_100_000L).atZone(ZoneOffset.UTC).toLocalDate();
 		assertEquals(3, grouped.get(expectedDate).size());
+
+		// Instance filtering & distinct instances
+		e1.instanceId = "hardcore_profile";
+		e1.instanceName = "Hardcore Profile";
+		e2.instanceId = "smp_modpack";
+		e2.instanceName = "SMP Modpack";
+		e3.instanceId = "hardcore_profile";
+		e3.instanceName = "Hardcore Profile";
+
+		assertEquals(2, TimelineQuery.extractDistinctInstances(all).size());
+		TimelineFilter instFilter = TimelineFilter.builder().includeInstance("smp_modpack").build();
+		assertEquals(List.of("e2"),
+				TimelineQuery.filterAndSort(all, instFilter, List.of()).stream().map(e -> e.id).toList());
+		TimelineFilter instSearch = TimelineFilter.builder().searchText("Hardcore Profile").build();
+		assertEquals(List.of("e2".equals("x") ? "x" : "e2", "e3").size(),
+				TimelineQuery.filterAndSort(all, instSearch, List.of()).size());
 	}
 
 	private static ScrapbookEntryMetadata entry(

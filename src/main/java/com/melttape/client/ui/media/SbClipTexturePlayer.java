@@ -111,14 +111,25 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		if (entry == null || entry.id == null || entry.id.isBlank()) {
 			return null;
 		}
-		syncActiveEntry(entry.id);
-		String key = mediaKey(entry, widget);
+		return textureIdFor(library, entry.id, entry, widget);
+	}
+
+	public Identifier textureIdFor(
+			CrossInstanceLibrary library,
+			String contextKey,
+			ScrapbookEntryMetadata fallbackEntry,
+			CanvasWidget widget) {
+		if (contextKey == null || contextKey.isBlank()) {
+			return null;
+		}
+		syncActiveEntry(contextKey);
+		String key = mediaKey(fallbackEntry, widget);
 		if (key.isEmpty()) {
 			return null;
 		}
 		MediaSlot slot = this.slots.get(key);
 		if (slot == null) {
-			slot = createAndLoadSlot(library, entry, widget, key);
+			slot = createAndLoadSlot(library, fallbackEntry, widget, key);
 		}
 		flushPendingUpload(slot);
 		return slot.texture != null ? slot.textureId : null;

@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 import com.melttape.core.scrapbook.CanvasBook;
+import com.melttape.core.scrapbook.CanvasWidget;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -16,6 +17,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -34,6 +36,7 @@ public final class CrossInstanceLibrary {
 
 	private final Path rootDir;
 	private final Path entriesDir;
+	private final Path storiesDir;
 	private final Path assetsDir;
 	private final Path framesDir;
 	private final Path stickersDir;
@@ -42,6 +45,7 @@ public final class CrossInstanceLibrary {
 	public CrossInstanceLibrary(Path rootDir) {
 		this.rootDir = Objects.requireNonNull(rootDir, "rootDir must not be null").toAbsolutePath().normalize();
 		this.entriesDir = this.rootDir.resolve("entries");
+		this.storiesDir = this.rootDir.resolve("stories");
 		this.assetsDir = this.rootDir.resolve("assets");
 		this.framesDir = this.assetsDir.resolve("frames");
 		this.stickersDir = this.assetsDir.resolve("stickers");
@@ -70,6 +74,7 @@ public final class CrossInstanceLibrary {
 
 	public void ensureDirectories() throws IOException {
 		Files.createDirectories(this.entriesDir);
+		Files.createDirectories(this.storiesDir);
 		Files.createDirectories(this.framesDir);
 		Files.createDirectories(this.stickersDir);
 	}
@@ -186,6 +191,97 @@ public final class CrossInstanceLibrary {
 			LOGGER.warn("Corrupt book.json at {}, returning default 2-page book", bookFile, ex);
 			return new CanvasBook();
 		}
+	}
+
+	public Path storyDirectory(String storyId) {
+		if (storyId == null || !SAFE_ID_PATTERN.matcher(storyId).matches()) {
+			throw new IllegalArgumentException("Invalid storyId (must match [a-zA-Z0-9_-]{1,64}): " + storyId);
+		}
+		Path resolved = this.storiesDir.resolve(storyId).normalize();
+		if (!resolved.startsWith(this.storiesDir)) {
+			throw new IllegalArgumentException("Story path escapes library root: " + storyId);
+		}
+		return resolved;
+	}
+
+	public void saveStoryBook(String storyId, CanvasBook book) throws IOException {
+		Objects.requireNonNull(book, "book must not be null");
+		book.sanitize();
+		Path dir = storyDirectory(storyId);
+		ensureDirectories();
+		Files.createDirectories(dir);
+		writeJsonAtomically(dir.resolve("book.json"), book);
+	}
+
+	public CanvasBook loadStoryBook(StoryCollection story) throws IOException {
+		if (story == null || story.id.isEmpty()) {
+			return new CanvasBook();
+		}
+		Path bookFile = storyDirectory(story.id).resolve("book.json");
+		if (Files.isRegularFile(bookFile)) {
+			try (Reader reader = Files.newBufferedReader(bookFile, StandardCharsets.UTF_8)) {
+				CanvasBook loaded = GSON.fromJson(reader, CanvasBook.class);
+				if (loaded != null) {
+					loaded.sanitize();
+					return loaded;
+				}
+			} catch (JsonParseException ex) {
+				LOGGER.warn("Corrupt story book.json at {}, returning default 2-page book", bookFile, ex);
+			}
+			return new CanvasBook();
+		}
+
+		// Migrate legacy stories that only stored entryIds
+		CanvasBook migrated = new CanvasBook();
+		int slotIdx = 0;
+		for (String entryId : story.entryIds) {
+			Optional<ScrapbookEntryMetadata> entryOpt;
+			try {
+				entryOpt = loadEntry(entryId);
+			} catch (IllegalArgumentException | IOException ex) {
+				continue;
+			}
+			if (entryOpt.isEmpty()) {
+				continue;
+			}
+			ScrapbookEntryMetadata entry = entryOpt.get();
+			int targetPage = slotIdx;
+			while (targetPage >= migrated.pageCount()) {
+				migrated.addSpread();
+			}
+			String typeId = entry.kind == EntryKind.CLIP ? "clip" : "photo";
+			String media = !entry.mediaFileName.isBlank() ? entry.mediaFileName : entry.thumbnailFileName;
+			float tilt = (slotIdx % 2 == 0) ? -2.0f : 2.0f;
+			migrated.addWidget(targetPage, new CanvasWidget(
+					"w_story_" + (slotIdx + 1),
+					typeId,
+					0.10, 0.16, 0.80, 0.62,
+					tilt,
+					slotIdx + 1,
+					"polaroid",
+					Map.of(
+							"entryId", entry.id,
+							"media", media,
+							"caption", entry.title != null ? entry.title : "")));
+			slotIdx++;
+		}
+		saveStoryBook(story.id, migrated);
+		return migrated;
+	}
+
+	public boolean deleteStoryDirectory(String storyId) throws IOException {
+		Path dir = storyDirectory(storyId);
+		if (!Files.exists(dir)) {
+			return false;
+		}
+		List<Path> pathsToDelete;
+		try (Stream<Path> walk = Files.walk(dir)) {
+			pathsToDelete = walk.sorted(Comparator.reverseOrder()).toList();
+		}
+		for (Path path : pathsToDelete) {
+			Files.deleteIfExists(path);
+		}
+		return true;
 	}
 
 	public void saveStories(List<StoryCollection> stories) throws IOException {

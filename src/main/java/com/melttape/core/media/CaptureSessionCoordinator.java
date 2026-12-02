@@ -48,7 +48,9 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 			String dimension,
 			String biome,
 			String titlePrefix,
-			List<String> tags) {
+			List<String> tags,
+			String instanceId,
+			String instanceName) {
 
 		public CaptureContext {
 			world = world != null ? world : new WorldSource("unknown", "Unknown World", false, "");
@@ -56,10 +58,16 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 			biome = biome == null ? "" : biome.trim();
 			titlePrefix = titlePrefix == null ? "" : titlePrefix.trim();
 			tags = tags == null ? List.of() : List.copyOf(tags);
+			instanceId = instanceId == null || instanceId.isBlank() ? "default" : instanceId.trim();
+			instanceName = instanceName == null || instanceName.isBlank() ? "Default" : instanceName.trim();
 		}
 
 		public CaptureContext(WorldSource world, String dimension, String biome, String titlePrefix) {
-			this(world, dimension, biome, titlePrefix, List.of());
+			this(world, dimension, biome, titlePrefix, List.of(), "default", "Default");
+		}
+
+		public CaptureContext(WorldSource world, String dimension, String biome, String titlePrefix, List<String> tags) {
+			this(world, dimension, biome, titlePrefix, tags, "default", "Default");
 		}
 	}
 
@@ -446,6 +454,8 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 				: ctx.world().displayName();
 		meta.title = baseTitle + (kind == EntryKind.CLIP ? " Clip" : " Photo");
 		meta.world = ctx.world();
+		meta.instanceId = ctx.instanceId();
+		meta.instanceName = ctx.instanceName();
 		meta.dimension = ctx.dimension();
 		meta.biome = ctx.biome();
 		meta.tags = new ArrayList<>(ctx.tags());

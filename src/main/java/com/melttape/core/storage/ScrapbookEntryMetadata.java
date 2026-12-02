@@ -15,6 +15,8 @@ public final class ScrapbookEntryMetadata {
 	public String title = "";
 	public String caption = "";
 	public WorldSource world = new WorldSource("unknown", "Unknown World", false, "");
+	public String instanceId = "default";
+	public String instanceName = "Default";
 	public String dimension = "minecraft:overworld";
 	public String biome = "minecraft:plains";
 	public String musicTrackId = "";
@@ -53,6 +55,8 @@ public final class ScrapbookEntryMetadata {
 					this.world.multiplayer(),
 					this.world.serverAddress());
 		}
+		this.instanceId = this.instanceId == null || this.instanceId.isBlank() ? "default" : this.instanceId.trim();
+		this.instanceName = this.instanceName == null || this.instanceName.isBlank() ? "Default" : this.instanceName.trim();
 		this.dimension = this.dimension == null || this.dimension.isBlank()
 				? "minecraft:overworld"
 				: this.dimension.trim();

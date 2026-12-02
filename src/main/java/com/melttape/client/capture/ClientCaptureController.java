@@ -288,6 +288,7 @@ public final class ClientCaptureController {
 
 	private static CaptureSessionCoordinator.CaptureContext buildContext(Minecraft client, List<String> extraTags) {
 		WorldSource world = resolveWorldSource(client);
+		String[] instanceInfo = resolveInstanceInfo(client);
 		String dimension = client.level != null
 				? client.level.dimension().identifier().toString()
 				: "minecraft:overworld";
@@ -298,7 +299,34 @@ public final class ClientCaptureController {
 					.map(key -> key.identifier().toString())
 					.orElse("minecraft:plains");
 		}
-		return new CaptureSessionCoordinator.CaptureContext(world, dimension, biome, world.displayName(), extraTags);
+		return new CaptureSessionCoordinator.CaptureContext(
+				world, dimension, biome, world.displayName(), extraTags, instanceInfo[0], instanceInfo[1]);
+	}
+
+	private static String[] resolveInstanceInfo(Minecraft client) {
+		if (client == null || client.gameDirectory == null) {
+			return new String[] {"default", "Default"};
+		}
+		Path dir = client.gameDirectory.toPath().toAbsolutePath().normalize();
+		Path leafPath = dir.getFileName();
+		String leaf = leafPath != null ? leafPath.toString() : "";
+		String name = leaf;
+		if (leaf.equalsIgnoreCase(".minecraft") || leaf.equalsIgnoreCase("minecraft") || leaf.equalsIgnoreCase("run")) {
+			Path parent = dir.getParent();
+			String parentName = parent != null && parent.getFileName() != null ? parent.getFileName().toString() : "";
+			if (parentName.isBlank()
+					|| parentName.equalsIgnoreCase("Roaming")
+					|| parentName.equalsIgnoreCase(System.getProperty("user.name", ""))) {
+				name = "Default";
+			} else {
+				name = parentName;
+			}
+		}
+		if (name == null || name.isBlank()) {
+			return new String[] {"default", "Default"};
+		}
+		String slug = sanitizeWorldSlug(name).toLowerCase(Locale.ROOT);
+		return new String[] {slug, name.trim()};
 	}
 
 	private static WorldSource resolveWorldSource(Minecraft client) {

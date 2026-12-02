@@ -84,15 +84,59 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			int guiScale = context.computeOnClient(mc -> mc.getWindow().getGuiScale());
 			TestInput input = context.getInput();
 
-			// Scene 1: Initial centered book + left-aligned timeline
+			// Scene 1: Initial Moments viewer with centered book + Instance/World/Kind filters on timeline
 			captureClean(context, input, guiScale, "01-melttape-dark-ui-leather-book");
-			recordVideoBeat(context, "01_open_book", 3);
+			recordVideoBeat(context, "01_moments_viewer", 3);
+
+			// Filter timeline by Instance chip -> "SMP Modpack" -> then right-click to clear
+			Rect instChip = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.timelinePanel().instanceBtnRect());
+			clickGui(input, guiScale, instChip.x() + instChip.width() / 2, instChip.y() + instChip.height() / 2);
+			context.waitTicks(2);
+			recordVideoBeat(context, "02_instance_menu", 2);
+
+			int[] smpInstItem = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.contextMenu().findItemCenter("SMP Modpack").orElseThrow());
+			clickGui(input, guiScale, smpInstItem[0], smpInstItem[1]);
+			context.waitTicks(3);
+			recordVideoBeat(context, "03_instance_filtered", 2);
+
+			input.setCursorPos((instChip.x() + instChip.width() / 2.0) * guiScale,
+					(instChip.y() + instChip.height() / 2.0) * guiScale);
+			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+			context.waitTicks(2);
+
+			// Filter timeline by World chip -> "Hardcore 26.3" -> then right-click to clear
+			Rect worldChip = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.timelinePanel().worldBtnRect());
+			clickGui(input, guiScale, worldChip.x() + worldChip.width() / 2, worldChip.y() + worldChip.height() / 2);
+			context.waitTicks(2);
+			recordVideoBeat(context, "04_world_menu", 2);
+
+			int[] hardcoreWorldItem = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.contextMenu().findItemCenter("Hardcore 26.3").orElseThrow());
+			clickGui(input, guiScale, hardcoreWorldItem[0], hardcoreWorldItem[1]);
+			context.waitTicks(3);
+			recordVideoBeat(context, "05_world_filtered", 2);
+
+			input.setCursorPos((worldChip.x() + worldChip.width() / 2.0) * guiScale,
+					(worldChip.y() + worldChip.height() / 2.0) * guiScale);
+			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+			context.waitTicks(2);
+
+			// Open "End Trip" Story Book (separate 3rd entity with its own multi-page CanvasBook)
+			Rect endStoryTab = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.bookPanel().storyTabRect("story_end").orElseThrow());
+			clickGui(input, guiScale, endStoryTab.x() + endStoryTab.width() / 2,
+					endStoryTab.y() + endStoryTab.height() / 2);
+			context.waitTicks(4);
+			recordVideoBeat(context, "06_story_book", 2);
 
 			// Scene 2: Enter Edit mode + Freehand Pen drawing on right page
 			Rect editBtn = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen()).editBtnRect());
 			clickGui(input, guiScale, editBtn.x() + editBtn.width() / 2, editBtn.y() + editBtn.height() / 2);
 			context.waitTicks(2);
-			recordVideoBeat(context, "02_edit_mode", 2);
+			recordVideoBeat(context, "07_edit_mode", 2);
 
 			Rect penBtn = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen()).bookPanel().toolPenRect());
 			clickGui(input, guiScale, penBtn.x() + penBtn.width() / 2, penBtn.y() + penBtn.height() / 2);
@@ -201,19 +245,20 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			context.waitTicks(2);
 			recordVideoBeat(context, "15_caption_saved", 2);
 
-			// Scene 6: Filter by Story tab ("SMP S4") then return to "All"
-			Rect smpStoryTab = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
-					.bookPanel().storyTabRect("story_smp").orElseThrow());
-			clickGui(input, guiScale, smpStoryTab.x() + smpStoryTab.width() / 2,
-					smpStoryTab.y() + smpStoryTab.height() / 2);
-			context.waitTicks(3);
-			recordVideoBeat(context, "16_story_filter_smp", 2);
+			// Scene 6: Paste focused Moment from timeline into open Story Book via "+" pill, then switch to "Moments" tab
+			Rect pasteBtn = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.timelinePanel().activeFanPasteRect());
+			if (pasteBtn.width() > 0) {
+				clickGui(input, guiScale, pasteBtn.x() + pasteBtn.width() / 2, pasteBtn.y() + pasteBtn.height() / 2);
+				context.waitTicks(3);
+				recordVideoBeat(context, "16_pasted_from_timeline", 2);
+			}
 
-			Rect allTab = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+			Rect momentsTab = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
 					.bookPanel().allStoriesTabRect());
-			clickGui(input, guiScale, allTab.x() + allTab.width() / 2, allTab.y() + allTab.height() / 2);
+			clickGui(input, guiScale, momentsTab.x() + momentsTab.width() / 2, momentsTab.y() + momentsTab.height() / 2);
 			context.waitTicks(3);
-			recordVideoBeat(context, "17_story_filter_all", 1);
+			recordVideoBeat(context, "17_moments_restored", 2);
 
 			// Scene 7: Light UI + Night Folio book & Settings spread
 			context.runOnClient(mc -> {
@@ -281,6 +326,8 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 		clipEntry.createdEpochMs = 1_733_080_000_000L;
 		clipEntry.title = "Ender Dragon Finale";
 		clipEntry.world = new WorldSource("sp_hardcore", "Hardcore 26.3", false, "");
+		clipEntry.instanceId = "hardcore_profile";
+		clipEntry.instanceName = "Hardcore Profile";
 		clipEntry.biome = "minecraft:the_end";
 		clipEntry.musicTrackId = "C418 — Aria Math";
 		clipEntry.tags = List.of("auto", "boss");
@@ -300,21 +347,21 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 				new VideoFrame(46_000L, w, h, jpeg1)));
 		Files.write(clipDir.resolve("thumb.png"), thumb);
 
-		CanvasBook book = new CanvasBook();
-		book.addWidget(0, new CanvasWidget(
+		CanvasBook endStoryBook = new CanvasBook();
+		endStoryBook.addWidget(0, new CanvasWidget(
 				"w_clip", "clip", 0.08, 0.14, 0.84, 0.64, -2.0f, 1, "polaroid",
-				Map.of("media", "clip.sbclip")));
-		book.addWidget(1, new CanvasWidget(
+				Map.of("entryId", "gt_clip_01", "media", "clip.sbclip")));
+		endStoryBook.addWidget(1, new CanvasWidget(
 				"w_chip", "item_chip", 0.08, 0.16, 0.54, 0.14, 0.0f, 2, "",
 				Map.of("itemId", "minecraft:netherite_sword", "itemName", "Netherite Sword",
 						"tooltipLines", "Netherite Sword\nSharpness V\nLooting III")));
-		book.addWidget(1, new CanvasWidget(
+		endStoryBook.addWidget(1, new CanvasWidget(
 				"w_pip", "pip_note", 0.08, 0.36, 0.84, 0.34, 0.0f, 3, "",
 				Map.of("kind", "book", "collapsed", "false", "title", "End Journal",
 						"text", "Hit the final crystal with a snowball mid-flight!")));
-		book.addStroke(1, new DrawStroke("s_1", StrokeTool.ARROW, 0xFFD97706, 2.0f,
+		endStoryBook.addStroke(1, new DrawStroke("s_1", StrokeTool.ARROW, 0xFFD97706, 2.0f,
 				List.of(new StrokePoint(0.15f, 0.72f), new StrokePoint(0.75f, 0.68f))));
-		library.saveBook("gt_clip_01", book);
+		library.saveStoryBook("story_end", endStoryBook);
 
 		ScrapbookEntryMetadata photoEntry = new ScrapbookEntryMetadata();
 		photoEntry.id = "gt_photo_02";
@@ -322,6 +369,8 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 		photoEntry.createdEpochMs = 1_733_060_000_000L;
 		photoEntry.title = "Cherry Observatory";
 		photoEntry.world = new WorldSource("mp_smp", "SMP Season 4", true, "smp.example");
+		photoEntry.instanceId = "smp_modpack";
+		photoEntry.instanceName = "SMP Modpack";
 		photoEntry.biome = "minecraft:cherry_grove";
 		photoEntry.storyIds = List.of("story_smp");
 		photoEntry.mediaFileName = "photo.png";

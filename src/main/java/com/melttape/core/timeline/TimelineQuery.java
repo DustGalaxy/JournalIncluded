@@ -19,6 +19,9 @@ import java.util.Objects;
  * Pure-Java filtering, sorting, and date-grouping engine for the Melt Tape Timeline.
  */
 public final class TimelineQuery {
+	public record InstanceSource(String instanceId, String displayName) {
+	}
+
 	private TimelineQuery() {
 	}
 
@@ -76,6 +79,24 @@ public final class TimelineQuery {
 		return worlds;
 	}
 
+	public static List<InstanceSource> extractDistinctInstances(List<ScrapbookEntryMetadata> entries) {
+		if (entries == null || entries.isEmpty()) {
+			return List.of();
+		}
+		Map<String, InstanceSource> byId = new LinkedHashMap<>();
+		for (ScrapbookEntryMetadata entry : entries) {
+			if (entry == null) {
+				continue;
+			}
+			String id = entry.instanceId == null || entry.instanceId.isBlank() ? "default" : entry.instanceId.trim();
+			String name = entry.instanceName == null || entry.instanceName.isBlank() ? "Default" : entry.instanceName.trim();
+			byId.putIfAbsent(id, new InstanceSource(id, name));
+		}
+		List<InstanceSource> instances = new ArrayList<>(byId.values());
+		instances.sort(Comparator.comparing(InstanceSource::displayName, String.CASE_INSENSITIVE_ORDER));
+		return instances;
+	}
+
 	private static boolean matchesFilter(
 			ScrapbookEntryMetadata entry,
 			TimelineFilter filter,
@@ -86,6 +107,13 @@ public final class TimelineQuery {
 			return false;
 		}
 		if (!filter.includedWorlds().isEmpty() && !filter.includedWorlds().contains(worldId)) {
+			return false;
+		}
+		String instanceId = entry.instanceId == null || entry.instanceId.isBlank() ? "default" : entry.instanceId.trim();
+		if (filter.excludedInstances().contains(instanceId)) {
+			return false;
+		}
+		if (!filter.includedInstances().isEmpty() && !filter.includedInstances().contains(instanceId)) {
 			return false;
 		}
 		if (!filter.kinds().isEmpty() && !filter.kinds().contains(entry.kind)) {
@@ -117,6 +145,7 @@ public final class TimelineQuery {
 		if (containsIgnoreCase(entry.title, queryLower)
 				|| containsIgnoreCase(entry.caption, queryLower)
 				|| containsIgnoreCase(entry.biome, queryLower)
+				|| containsIgnoreCase(entry.instanceName, queryLower)
 				|| (entry.world != null && containsIgnoreCase(entry.world.displayName(), queryLower))) {
 			return true;
 		}
