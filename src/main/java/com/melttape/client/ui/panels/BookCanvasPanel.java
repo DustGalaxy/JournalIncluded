@@ -26,6 +26,8 @@ import com.melttape.core.scrapbook.PaperStyle;
 import com.melttape.core.scrapbook.ScrapbookPage;
 import com.melttape.core.scrapbook.StrokePoint;
 import com.melttape.core.scrapbook.StrokeTool;
+import com.melttape.core.storage.CustomAssetCatalog;
+import com.melttape.core.storage.CustomAssetCatalog.CustomAsset;
 import com.melttape.core.storage.EntryKind;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.melttape.core.storage.StoryCollection;
@@ -498,7 +500,7 @@ public final class BookCanvasPanel {
 				case "photo", "clip" -> renderMediaWidget(graphics, font, box, widget, controller, player, entry, paper);
 				case "item_chip" -> renderItemChipWidget(graphics, font, box, widget, paper, mouseX, mouseY);
 				case "pip_note" -> renderPipNoteWidget(graphics, font, box, widget, paper);
-				case "sticker" -> renderStickerWidget(graphics, font, box, widget);
+				case "sticker" -> renderStickerWidget(graphics, font, box, widget, controller, player);
 				default -> renderTextWidget(graphics, font, box, widget, paper);
 			}
 		} finally {
@@ -568,6 +570,16 @@ public final class BookCanvasPanel {
 			drawPhotoCornerMount(graphics, imgX + imgW + 1, imgY - 1, false, true, cornerColor);
 			drawPhotoCornerMount(graphics, imgX - 1, imgY + imgH + 1, true, false, cornerColor);
 			drawPhotoCornerMount(graphics, imgX + imgW + 1, imgY + imgH + 1, false, false, cornerColor);
+		} else if (frame.startsWith("custom:")) {
+			String frameId = frame.substring("custom:".length());
+			if (CustomAssetCatalog.isSafeAssetId(frameId)) {
+				Path customPath = controller.library().framesDir().resolve(frameId + ".png");
+				Identifier customTex = player.customAssetTextureId(customPath);
+				if (customTex != null) {
+					graphics.blit(RenderPipelines.GUI_TEXTURED, customTex,
+							box.x(), box.y(), 0.0f, 0.0f, box.width(), box.height(), box.width(), box.height());
+				}
+			}
 		}
 	}
 
@@ -749,7 +761,24 @@ public final class BookCanvasPanel {
 		}
 	}
 
-	private void renderStickerWidget(GuiGraphicsExtractor graphics, Font font, Rect box, CanvasWidget widget) {
+	private void renderStickerWidget(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			Rect box,
+			CanvasWidget widget,
+			AlbumSessionController controller,
+			SbClipTexturePlayer player) {
+		String assetId = widget.properties.getOrDefault("assetId", "");
+		if (CustomAssetCatalog.isSafeAssetId(assetId)) {
+			Path stickerPath = controller.library().stickersDir().resolve(assetId + ".png");
+			Identifier stickerTex = player.customAssetTextureId(stickerPath);
+			if (stickerTex != null) {
+				graphics.blit(RenderPipelines.GUI_TEXTURED, stickerTex,
+						box.x(), box.y(), 0.0f, 0.0f, box.width(), box.height(), box.width(), box.height());
+				return;
+			}
+		}
+
 		int stampBg = 0xE67C2D12;
 		int stampBorder = 0xFFF59E0B;
 		SlateTheme.drawCard(graphics, box.x(), box.y(), box.width(), box.height(), stampBg, stampBorder);
@@ -757,9 +786,10 @@ public final class BookCanvasPanel {
 			graphics.outline(box.x() + 2, box.y() + 2, box.width() - 4, box.height() - 4, 0x88FDE68A);
 		}
 		String text = widget.properties.getOrDefault("text", "★ GG!");
+		String ellipsized = SlateTheme.ellipsize(font, text, box.width() - 10);
 		graphics.text(font,
-				SlateTheme.ellipsize(font, text, box.width() - 10),
-				box.x() + (box.width() - font.width(SlateTheme.ellipsize(font, text, box.width() - 10))) / 2,
+				ellipsized,
+				box.x() + (box.width() - font.width(ellipsized)) / 2,
 				box.y() + (box.height() - font.lineHeight) / 2,
 				0xFFFEF3C7, true);
 	}
@@ -1104,8 +1134,12 @@ public final class BookCanvasPanel {
 
 		if ("photo".equals(widget.typeId) || "clip".equals(widget.typeId)) {
 			items.add(MenuItem.item(Component.translatable("melt_tape.menu.cycle_frame"), () -> {
-				int idx = FRAME_STYLES.indexOf(widget.frameId);
-				String next = FRAME_STYLES.get((idx + 1) % FRAME_STYLES.size());
+				List<String> allFrames = new ArrayList<>(FRAME_STYLES);
+				for (CustomAsset customFrame : CustomAssetCatalog.listFrames(controller.library().rootDir())) {
+					allFrames.add("custom:" + customFrame.id());
+				}
+				int idx = allFrames.indexOf(widget.frameId);
+				String next = allFrames.get((idx + 1) % allFrames.size());
 				controller.setWidgetFrame(pageIndex, widget.id, next);
 			}));
 		}
@@ -1201,6 +1235,16 @@ public final class BookCanvasPanel {
 					Map.of("text", "★ GG!")));
 			JournalSounds.playPlaceWidget();
 		}));
+		List<CustomAsset> customStickers = CustomAssetCatalog.listStickers(controller.library().rootDir());
+		for (int i = 0; i < Math.min(6, customStickers.size()); i++) {
+			CustomAsset asset = customStickers.get(i);
+			items.add(MenuItem.item(Component.literal("+ " + asset.displayName()), () -> {
+				controller.addWidget(pageIndex, new CanvasWidget(
+						controller.nextWidgetId("sticker"), "sticker", nx, ny, 0.24, 0.20, 0.0f, 5, "",
+						Map.of("assetId", asset.id(), "text", asset.displayName())));
+				JournalSounds.playPlaceWidget();
+			}));
+		}
 		items.add(MenuItem.item(Component.translatable("melt_tape.menu.next_paper"),
 				() -> controller.setActivePaperStyle(controller.activePaperStyle().next())));
 		items.add(MenuItem.item(Component.translatable("melt_tape.menu.next_cover"),

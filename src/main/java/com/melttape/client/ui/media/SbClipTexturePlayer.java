@@ -63,9 +63,11 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 	}
 
 	private static final int MAX_THUMB_CACHE = 24;
+	private static final int MAX_CUSTOM_ASSET_CACHE = 32;
 
 	private final Map<String, MediaSlot> slots = new LinkedHashMap<>();
 	private final Map<String, MediaSlot> thumbSlots = new LinkedHashMap<>();
+	private final Map<String, MediaSlot> customAssetSlots = new LinkedHashMap<>();
 	private final AtomicInteger slotSeq = new AtomicInteger(0);
 	private final ExecutorService decoderExecutor = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "melt-tape-decoder");
@@ -180,6 +182,34 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		return slot.texture != null ? slot.textureId : null;
 	}
 
+	public Identifier customAssetTextureId(Path pngPath) {
+		if (pngPath == null) {
+			return null;
+		}
+		String key = pngPath.toAbsolutePath().normalize().toString();
+		MediaSlot slot = this.customAssetSlots.get(key);
+		if (slot == null) {
+			if (this.customAssetSlots.size() >= MAX_CUSTOM_ASSET_CACHE) {
+				Iterator<Map.Entry<String, MediaSlot>> it = this.customAssetSlots.entrySet().iterator();
+				if (it.hasNext()) {
+					MediaSlot oldest = it.next().getValue();
+					Minecraft mc = Minecraft.getInstance();
+					releaseSlotTexture(oldest, mc != null ? mc.getTextureManager() : null);
+					it.remove();
+				}
+			}
+			Identifier texId = Identifier.fromNamespaceAndPath(
+					MeltTapeClientMod.MOD_ID, "custom_asset_" + this.slotSeq.incrementAndGet());
+			slot = new MediaSlot("asset:" + key, texId);
+			this.customAssetSlots.put(key, slot);
+			if (Files.isRegularFile(pngPath)) {
+				requestStaticImageDecode(slot, pngPath);
+			}
+		}
+		flushPendingUpload(slot);
+		return slot.texture != null ? slot.textureId : null;
+	}
+
 	public void tick(long deltaMs) {
 		long step = Math.max(1L, deltaMs);
 		for (MediaSlot slot : this.slots.values()) {
@@ -194,6 +224,9 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		}
 		for (MediaSlot thumb : this.thumbSlots.values()) {
 			flushPendingUpload(thumb);
+		}
+		for (MediaSlot asset : this.customAssetSlots.values()) {
+			flushPendingUpload(asset);
 		}
 	}
 
@@ -385,7 +418,12 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		clearMedia();
 		Minecraft mc = Minecraft.getInstance();
 		TextureManager manager = mc != null ? mc.getTextureManager() : null;
-		Iterator<MediaSlot> it = this.thumbSlots.values().iterator();
+		releaseCacheMap(this.thumbSlots, manager);
+		releaseCacheMap(this.customAssetSlots, manager);
+	}
+
+	private static void releaseCacheMap(Map<String, MediaSlot> map, TextureManager manager) {
+		Iterator<MediaSlot> it = map.values().iterator();
 		while (it.hasNext()) {
 			MediaSlot slot = it.next();
 			slot.pendingFrame.set(null);
