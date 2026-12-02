@@ -24,11 +24,31 @@ No replay packet lock-in, no bulky windows — record rolling ShadowPlay-style c
   - **Bottom Horizontal Dot-Timeline + Focus Fan**: Inline `Search` and `★` favorites filter alongside a chronological dot-line with a 3-card tilted Polaroid Focus Fan hovering over the active memory.
   - **Direct Manipulation & Context Menus**: Click the right-edge Quill tab (`✎`) to drag, rotate, resize from all 4 corners, draw arrows, edit text/titles inline, paste held items (`Item Chip`), capture held written books or crosshair signs (`Book / Sign Note`), cycle frame styles (`polaroid`, `tape`, `corners`, `clean`), and play Minecraft music tracks (`C418`, `Lena Raine`).
   - **In-Book Settings & World Archive**: Toggle capture timings, themes, covers, paper, and per-world visibility directly on an open journal spread.
-- **Custom PNG Stickers & Frames + FFmpeg Export**:
-  - Drop `.png` files into `~/MeltTape/assets/stickers/` and `~/MeltTape/assets/frames/` to use custom stickers and photo frames directly from the scrapbook context menu.
+- **Custom PNG Stickers & Frames + Downloadable Sticker Packs + FFmpeg Export**:
+  - Drop `.png` files, pack subfolders, or downloaded `.zip` sticker packs directly into `~/MeltTape/assets/stickers/` (and frames into `~/MeltTape/assets/frames/`) — open the folder or hot-reload packs straight from the in-game Sticker Picker (`📁` / `↻`).
   - Export `.sbclip` recordings asynchronously to **MP4** or **GIF** using FFmpeg (auto-detected or configurable).
-- **Addon API (`"melt_tape_addon"`)**:
-  - Extensible registry (`MeltTapeAddonRegistry`) for custom widget types, timeline filters, and media exporters.
+- **Addon & Sticker Pack API (`"melt_tape_addon"`)**:
+  - Extensible registry (`MeltTapeAddonRegistry`) for custom widget types, timeline filters, media exporters, and custom sticker packs (`registerStickerPack(StickerPackDescriptor)`).
+
+---
+
+## Sticker Packs & Addons
+
+Players and creators can add downloadable sticker packs in three ways:
+
+1. **ZIP Archive or Folder Packs (`~/MeltTape/assets/stickers/`)**:
+   - Drop a `.zip` pack (e.g., `cute_mobs.zip`) or a subfolder (`cute_mobs/`) containing `.png` stickers and an optional `pack.json`:
+     ```json
+     {
+       "name": "Cute Mobs",
+       "author": "YourName"
+     }
+     ```
+   - Loose `.png` files placed directly in `~/MeltTape/assets/stickers/` appear in the **Custom** tab.
+2. **Minecraft Resource Packs**:
+   - Place `.png` textures under `assets/<namespace>/melt_tape/stickers/<pack_id>/*.png` with an optional `pack.json` in the same folder.
+3. **Fabric Addon Mods (`"melt_tape_addon"` entrypoint)**:
+   - Implement `MeltTapeAddon` and register packs via `registrar.registerStickerPack(new StickerPackDescriptor(...))`.
 
 ---
 

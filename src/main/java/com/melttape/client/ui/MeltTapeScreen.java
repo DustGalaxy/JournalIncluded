@@ -214,6 +214,9 @@ public final class MeltTapeScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+		if (!this.controller.isSettingsOpen() && this.bookPanel.mouseScrolled(mouseX, mouseY, verticalAmount)) {
+			return true;
+		}
 		if (this.timelinePanel.mouseScrolled(mouseX, mouseY, verticalAmount, this.controller)) {
 			return true;
 		}

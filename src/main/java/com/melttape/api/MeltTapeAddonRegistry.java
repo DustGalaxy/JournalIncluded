@@ -14,6 +14,7 @@ public final class MeltTapeAddonRegistry {
 	private final Map<String, WidgetTypeDescriptor> widgetTypes = new LinkedHashMap<>();
 	private final Map<String, TimelineFilterContributor> timelineFilters = new LinkedHashMap<>();
 	private final Map<String, MediaExporter> exporters = new LinkedHashMap<>();
+	private final Map<String, StickerPackDescriptor> stickerPacks = new LinkedHashMap<>();
 
 	public MeltTapeAddonRegistry() {
 		registerBuiltInWidgetTypes();
@@ -49,6 +50,7 @@ public final class MeltTapeAddonRegistry {
 		Map<String, WidgetTypeDescriptor> stagedWidgets = new LinkedHashMap<>();
 		Map<String, TimelineFilterContributor> stagedFilters = new LinkedHashMap<>();
 		Map<String, MediaExporter> stagedExporters = new LinkedHashMap<>();
+		Map<String, StickerPackDescriptor> stagedStickerPacks = new LinkedHashMap<>();
 
 		MeltTapeAddonRegistrar registrar = new MeltTapeAddonRegistrar() {
 			@Override
@@ -87,6 +89,18 @@ public final class MeltTapeAddonRegistry {
 				}
 				stagedExporters.put(id, exporter);
 			}
+
+			@Override
+			public void registerStickerPack(StickerPackDescriptor pack) {
+				if (pack == null) {
+					throw new IllegalArgumentException("StickerPackDescriptor must not be null");
+				}
+				String id = requireNonBlank(pack.packId(), "packId");
+				if (stickerPacks.containsKey(id) || stagedStickerPacks.containsKey(id)) {
+					throw new IllegalArgumentException("Duplicate sticker packId: " + id);
+				}
+				stagedStickerPacks.put(id, pack);
+			}
 		};
 
 		addon.onRegister(registrar);
@@ -95,6 +109,7 @@ public final class MeltTapeAddonRegistry {
 		this.widgetTypes.putAll(stagedWidgets);
 		this.timelineFilters.putAll(stagedFilters);
 		this.exporters.putAll(stagedExporters);
+		this.stickerPacks.putAll(stagedStickerPacks);
 	}
 
 	private void registerWidgetTypeInternal(WidgetTypeDescriptor descriptor) {
@@ -140,6 +155,10 @@ public final class MeltTapeAddonRegistry {
 
 	public synchronized Collection<MeltTapeAddon> registeredAddons() {
 		return Collections.unmodifiableList(new java.util.ArrayList<>(this.addons.values()));
+	}
+
+	public synchronized Collection<StickerPackDescriptor> stickerPacks() {
+		return Collections.unmodifiableCollection(this.stickerPacks.values());
 	}
 
 	private static String requireNonBlank(String value, String fieldName) {

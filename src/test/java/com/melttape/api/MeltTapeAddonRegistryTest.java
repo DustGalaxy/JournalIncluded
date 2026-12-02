@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class MeltTapeAddonRegistryTest {
@@ -106,5 +107,69 @@ class MeltTapeAddonRegistryTest {
 		};
 		assertThrows(IllegalArgumentException.class, () -> registry.registerAddon(brokenAddon));
 		assertTrue(registry.findWidgetType("temp_widget").isEmpty());
+	}
+
+	@Test
+	void registersStickerPacksFromAddonsAndRejectsDuplicatePackIds() {
+		MeltTapeAddonRegistry registry = new MeltTapeAddonRegistry();
+
+		MeltTapeAddon packAddon = new MeltTapeAddon() {
+			@Override
+			public String addonId() {
+				return "sticker_pack_addon";
+			}
+
+			@Override
+			public String displayName() {
+				return "Sticker Pack Addon";
+			}
+
+			@Override
+			public void onRegister(MeltTapeAddonRegistrar registrar) {
+				registrar.registerStickerPack(new StickerPackDescriptor(
+						"cozy_pack",
+						"Cozy Stickers",
+						"Author",
+						List.of(new StickerPackDescriptor.StickerEntry(
+								"mug",
+								"Warm Mug",
+								"cozy_mod:melt_tape/stickers/cozy_pack/mug.png",
+								null))));
+			}
+		};
+
+		registry.registerAddon(packAddon);
+		assertEquals(1, registry.stickerPacks().size());
+		StickerPackDescriptor registered = registry.stickerPacks().iterator().next();
+		assertEquals("cozy_pack", registered.packId());
+		assertEquals("Cozy Stickers", registered.displayName());
+		assertEquals(1, registered.stickers().size());
+
+		MeltTapeAddon duplicatePackAddon = new MeltTapeAddon() {
+			@Override
+			public String addonId() {
+				return "duplicate_pack_addon";
+			}
+
+			@Override
+			public String displayName() {
+				return "Duplicate Pack Addon";
+			}
+
+			@Override
+			public void onRegister(MeltTapeAddonRegistrar registrar) {
+				registrar.registerStickerPack(new StickerPackDescriptor(
+						"cozy_pack",
+						"Conflicting Pack",
+						"",
+						List.of(new StickerPackDescriptor.StickerEntry(
+								"star",
+								"Star",
+								"dup:textures/star.png",
+								null))));
+			}
+		};
+		assertThrows(IllegalArgumentException.class, () -> registry.registerAddon(duplicatePackAddon));
+		assertEquals(1, registry.stickerPacks().size());
 	}
 }

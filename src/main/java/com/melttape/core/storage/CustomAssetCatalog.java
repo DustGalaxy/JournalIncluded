@@ -1,20 +1,57 @@
 package com.melttape.core.storage;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /**
- * Pure-Java discovery utility for user-supplied PNG stickers and photo frames
- * inside {@code ~/MeltTape/assets/stickers/} and {@code ~/MeltTape/assets/frames/}.
+ * Pure-Java discovery utility for user-supplied PNG stickers, photo frames,
+ * and folder/ZIP sticker packs inside {@code ~/MeltTape/assets/stickers/} and {@code ~/MeltTape/assets/frames/}.
  */
 public final class CustomAssetCatalog {
+	private static final Gson GSON = new Gson();
+
 	public record CustomAsset(String id, String displayName, Path filePath) {
+	}
+
+	public enum StickerSourceKind {
+		FILE,
+		ZIP_ENTRY,
+		RESOURCE_LOCATION
+	}
+
+	public record StickerAsset(
+			String assetId,
+			String displayName,
+			StickerSourceKind sourceKind,
+			Path fileOrZipPath,
+			String zipEntryName,
+			String resourceId) {
+	}
+
+	public record StickerPack(
+			String id,
+			String displayName,
+			String author,
+			List<StickerAsset> stickers) {
+	}
+
+	private static final class PackMeta {
+		String name;
+		String author;
 	}
 
 	private CustomAssetCatalog() {
@@ -32,6 +69,134 @@ public final class CustomAssetCatalog {
 			return List.of();
 		}
 		return listPngDirectory(libraryRoot.resolve("assets").resolve("frames"));
+	}
+
+	public static List<StickerPack> listLocalStickerPacks(Path libraryRoot) {
+		if (libraryRoot == null) {
+			return List.of();
+		}
+		Path stickersDir = libraryRoot.resolve("assets").resolve("stickers");
+		if (!Files.isDirectory(stickersDir)) {
+			return List.of();
+		}
+
+		List<StickerPack> packs = new ArrayList<>();
+
+		// 1. Loose PNGs directly in stickers/ -> backwards-compatible "custom" pack
+		List<CustomAsset> loosePngs = listPngDirectory(stickersDir);
+		if (!loosePngs.isEmpty()) {
+			List<StickerAsset> looseAssets = loosePngs.stream()
+					.map(a -> new StickerAsset(
+							a.id(),
+							a.displayName(),
+							StickerSourceKind.FILE,
+							a.filePath(),
+							"",
+							""))
+					.toList();
+			packs.add(new StickerPack("custom", "Custom", "", looseAssets));
+		}
+
+		// 2. Subfolder packs + .zip archives inside stickers/
+		List<Path> children;
+		try (Stream<Path> stream = Files.list(stickersDir)) {
+			children = stream
+					.sorted(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(Locale.ROOT)))
+					.toList();
+		} catch (IOException ex) {
+			return packs;
+		}
+
+		for (Path child : children) {
+			if (Files.isDirectory(child)) {
+				loadDirectoryPack(child).ifPresent(packs::add);
+			} else if (Files.isRegularFile(child)
+					&& child.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")) {
+				loadZipPack(child).ifPresent(packs::add);
+			}
+		}
+		return List.copyOf(packs);
+	}
+
+	public static Optional<StickerAsset> resolveLocalSticker(Path libraryRoot, String assetId) {
+		if (libraryRoot == null || assetId == null || assetId.isBlank()) {
+			return Optional.empty();
+		}
+		Path stickersDir = libraryRoot.resolve("assets").resolve("stickers").toAbsolutePath().normalize();
+		String trimmed = assetId.trim();
+
+		if (trimmed.startsWith("pack:")) {
+			String rest = trimmed.substring("pack:".length());
+			int slash = rest.indexOf('/');
+			if (slash <= 0 || slash >= rest.length() - 1) {
+				return Optional.empty();
+			}
+			String folder = rest.substring(0, slash);
+			String stem = rest.substring(slash + 1);
+			if (!isSafeAssetId(folder) || !isSafeAssetId(stem)) {
+				return Optional.empty();
+			}
+			Path png = stickersDir.resolve(folder).resolve(stem + ".png").normalize();
+			if (!png.startsWith(stickersDir) || !Files.isRegularFile(png)) {
+				return Optional.empty();
+			}
+			return Optional.of(new StickerAsset(trimmed, prettifyStem(stem), StickerSourceKind.FILE, png, "", ""));
+		}
+
+		if (trimmed.startsWith("zip:")) {
+			String rest = trimmed.substring("zip:".length());
+			int slash = rest.indexOf('/');
+			if (slash <= 0 || slash >= rest.length() - 1) {
+				return Optional.empty();
+			}
+			String zipName = rest.substring(0, slash);
+			String entryPath = rest.substring(slash + 1);
+			if (!isSafeAssetId(zipName)
+					|| !zipName.toLowerCase(Locale.ROOT).endsWith(".zip")
+					|| !isSafeZipEntryName(entryPath)
+					|| !entryPath.toLowerCase(Locale.ROOT).endsWith(".png")) {
+				return Optional.empty();
+			}
+			Path zipPath = stickersDir.resolve(zipName).normalize();
+			if (!zipPath.startsWith(stickersDir) || !Files.isRegularFile(zipPath)) {
+				return Optional.empty();
+			}
+			return Optional.of(new StickerAsset(
+					trimmed, prettifyPathStem(entryPath), StickerSourceKind.ZIP_ENTRY, zipPath, entryPath, ""));
+		}
+
+		if (!isSafeAssetId(trimmed)) {
+			return Optional.empty();
+		}
+		Path loose = stickersDir.resolve(trimmed + ".png").normalize();
+		if (!loose.startsWith(stickersDir) || !Files.isRegularFile(loose)) {
+			return Optional.empty();
+		}
+		return Optional.of(new StickerAsset(trimmed, prettifyStem(trimmed), StickerSourceKind.FILE, loose, "", ""));
+	}
+
+	public static byte[] readStickerBytes(StickerAsset asset) throws IOException {
+		if (asset == null || asset.fileOrZipPath() == null) {
+			throw new IOException("Sticker asset has no readable file or archive");
+		}
+		return switch (asset.sourceKind()) {
+			case FILE -> Files.readAllBytes(asset.fileOrZipPath());
+			case ZIP_ENTRY -> {
+				if (!isSafeZipEntryName(asset.zipEntryName())) {
+					throw new IOException("Unsafe zip entry: " + asset.zipEntryName());
+				}
+				try (ZipFile zipFile = new ZipFile(asset.fileOrZipPath().toFile())) {
+					ZipEntry entry = zipFile.getEntry(asset.zipEntryName());
+					if (entry == null || entry.isDirectory()) {
+						throw new IOException("Missing zip entry: " + asset.zipEntryName());
+					}
+					try (InputStream in = zipFile.getInputStream(entry)) {
+						yield in.readAllBytes();
+					}
+				}
+			}
+			case RESOURCE_LOCATION -> throw new IOException("Resource location stickers must be loaded via ResourceManager");
+		};
 	}
 
 	public static Optional<CustomAsset> findById(List<CustomAsset> assets, String id) {
@@ -55,6 +220,150 @@ public final class CustomAssetCatalog {
 				&& !id.contains("\\");
 	}
 
+	private static Optional<StickerPack> loadDirectoryPack(Path dir) {
+		String dirName = dir.getFileName().toString();
+		if (!isSafeAssetId(dirName)) {
+			return Optional.empty();
+		}
+		List<CustomAsset> pngs = listPngDirectory(dir);
+		if (pngs.isEmpty()) {
+			return Optional.empty();
+		}
+		PackMeta meta = readPackMetaFile(dir.resolve("pack.json"));
+		String displayName = meta != null && meta.name != null && !meta.name.isBlank()
+				? meta.name.trim()
+				: prettifyStem(dirName);
+		String author = meta != null && meta.author != null ? meta.author.trim() : "";
+
+		List<StickerAsset> assets = pngs.stream()
+				.map(a -> new StickerAsset(
+						"pack:" + dirName + "/" + a.id(),
+						a.displayName(),
+						StickerSourceKind.FILE,
+						a.filePath(),
+						"",
+						""))
+				.toList();
+		return Optional.of(new StickerPack("pack:" + dirName, displayName, author, assets));
+	}
+
+	private static Optional<StickerPack> loadZipPack(Path zipPath) {
+		String zipFileName = zipPath.getFileName().toString();
+		if (!isSafeAssetId(zipFileName)) {
+			return Optional.empty();
+		}
+		try (ZipFile zipFile = new ZipFile(zipPath.toFile())) {
+			List<ZipEntry> pngEntries = new ArrayList<>();
+			PackMeta packMeta = null;
+			String rootMetaCandidate = null;
+
+			Enumeration<? extends ZipEntry> entries = zipFile.entries();
+			while (entries.hasMoreElements()) {
+				ZipEntry entry = entries.nextElement();
+				if (entry.isDirectory()) {
+					continue;
+				}
+				String name = entry.getName();
+				if (!isSafeZipEntryName(name)) {
+					continue;
+				}
+				String lower = name.toLowerCase(Locale.ROOT);
+				if (lower.equals("pack.json")) {
+					packMeta = readPackMetaStream(zipFile, entry);
+				} else if (lower.endsWith("/pack.json") && name.indexOf('/') == name.lastIndexOf('/') && rootMetaCandidate == null) {
+					rootMetaCandidate = name;
+				} else if (lower.endsWith(".png")) {
+					pngEntries.add(entry);
+				}
+			}
+
+			if (packMeta == null && rootMetaCandidate != null) {
+				ZipEntry nestedMeta = zipFile.getEntry(rootMetaCandidate);
+				if (nestedMeta != null && isSingleTopLevelRoot(pngEntries, rootMetaCandidate)) {
+					packMeta = readPackMetaStream(zipFile, nestedMeta);
+				}
+			}
+
+			if (pngEntries.isEmpty()) {
+				return Optional.empty();
+			}
+
+			pngEntries.sort(Comparator.comparing(e -> e.getName().toLowerCase(Locale.ROOT)));
+			String baseStem = zipFileName.substring(0, zipFileName.length() - 4);
+			String displayName = packMeta != null && packMeta.name != null && !packMeta.name.isBlank()
+					? packMeta.name.trim()
+					: prettifyStem(baseStem);
+			String author = packMeta != null && packMeta.author != null ? packMeta.author.trim() : "";
+
+			Path normalizedZip = zipPath.toAbsolutePath().normalize();
+			List<StickerAsset> assets = pngEntries.stream()
+					.map(e -> new StickerAsset(
+							"zip:" + zipFileName + "/" + e.getName(),
+							prettifyPathStem(e.getName()),
+							StickerSourceKind.ZIP_ENTRY,
+							normalizedZip,
+							e.getName(),
+							""))
+					.toList();
+			return Optional.of(new StickerPack("zip:" + zipFileName, displayName, author, assets));
+		} catch (IOException ex) {
+			return Optional.empty();
+		}
+	}
+
+	private static boolean isSingleTopLevelRoot(List<ZipEntry> pngEntries, String metaPath) {
+		int slash = metaPath.indexOf('/');
+		if (slash <= 0) {
+			return false;
+		}
+		String prefix = metaPath.substring(0, slash + 1);
+		for (ZipEntry entry : pngEntries) {
+			if (!entry.getName().startsWith(prefix)) {
+				return false;
+			}
+		}
+		return !pngEntries.isEmpty();
+	}
+
+	private static boolean isSafeZipEntryName(String name) {
+		return name != null
+				&& !name.isBlank()
+				&& !name.startsWith("/")
+				&& !name.contains("\\")
+				&& !name.contains("..");
+	}
+
+	private static PackMeta readPackMetaFile(Path path) {
+		if (path == null || !Files.isRegularFile(path)) {
+			return null;
+		}
+		try {
+			return parsePackMeta(Files.readString(path, StandardCharsets.UTF_8));
+		} catch (IOException ex) {
+			return null;
+		}
+	}
+
+	private static PackMeta readPackMetaStream(ZipFile zipFile, ZipEntry entry) {
+		try (InputStream in = zipFile.getInputStream(entry)) {
+			String raw = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+			return parsePackMeta(raw);
+		} catch (IOException ex) {
+			return null;
+		}
+	}
+
+	private static PackMeta parsePackMeta(String json) {
+		if (json == null || json.isBlank()) {
+			return null;
+		}
+		try {
+			return GSON.fromJson(json, PackMeta.class);
+		} catch (JsonParseException ex) {
+			return null;
+		}
+	}
+
 	private static List<CustomAsset> listPngDirectory(Path dir) {
 		if (dir == null || !Files.isDirectory(dir)) {
 			return List.of();
@@ -67,12 +376,28 @@ public final class CustomAssetCatalog {
 					.map(p -> {
 						String fileName = p.getFileName().toString();
 						String id = fileName.substring(0, fileName.length() - 4);
-						String displayName = id.replace('_', ' ').replace('-', ' ').trim();
-						return new CustomAsset(id, displayName.isEmpty() ? id : displayName, p.toAbsolutePath().normalize());
+						return new CustomAsset(id, prettifyStem(id), p.toAbsolutePath().normalize());
 					})
 					.toList();
 		} catch (IOException ex) {
 			return List.of();
 		}
+	}
+
+	private static String prettifyPathStem(String entryPath) {
+		int slash = entryPath.lastIndexOf('/');
+		String fileName = slash >= 0 ? entryPath.substring(slash + 1) : entryPath;
+		String stem = fileName.toLowerCase(Locale.ROOT).endsWith(".png")
+				? fileName.substring(0, fileName.length() - 4)
+				: fileName;
+		return prettifyStem(stem);
+	}
+
+	public static String prettifyStem(String stem) {
+		if (stem == null || stem.isBlank()) {
+			return "";
+		}
+		String pretty = stem.replace('_', ' ').replace('-', ' ').trim();
+		return pretty.isEmpty() ? stem : pretty;
 	}
 }

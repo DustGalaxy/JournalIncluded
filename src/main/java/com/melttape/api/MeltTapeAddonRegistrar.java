@@ -9,4 +9,7 @@ public interface MeltTapeAddonRegistrar {
 	void registerTimelineFilter(TimelineFilterContributor filter);
 
 	void registerExporter(MediaExporter exporter);
+
+	default void registerStickerPack(StickerPackDescriptor pack) {
+	}
 }

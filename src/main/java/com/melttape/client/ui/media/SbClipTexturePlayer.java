@@ -5,6 +5,7 @@ import com.melttape.core.media.SbClipCodec;
 import com.melttape.core.media.VideoFrame;
 import com.melttape.core.scrapbook.CanvasWidget;
 import com.melttape.core.storage.CrossInstanceLibrary;
+import com.melttape.core.storage.CustomAssetCatalog;
 import com.melttape.core.storage.EntryKind;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -63,7 +64,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 	}
 
 	private static final int MAX_THUMB_CACHE = 24;
-	private static final int MAX_CUSTOM_ASSET_CACHE = 32;
+	private static final int MAX_CUSTOM_ASSET_CACHE = 96;
 
 	private final Map<String, MediaSlot> slots = new LinkedHashMap<>();
 	private final Map<String, MediaSlot> thumbSlots = new LinkedHashMap<>();
@@ -195,6 +196,47 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 			return null;
 		}
 		String key = pngPath.toAbsolutePath().normalize().toString();
+		MediaSlot slot = getOrCreateCustomSlot(key);
+		if (slot.decodeInFlight.get() == false && slot.texture == null && slot.pendingFrame.get() == null && Files.isRegularFile(pngPath)) {
+			requestBytesDecode(slot, () -> Files.readAllBytes(pngPath), pngPath.toString());
+		}
+		flushPendingUpload(slot);
+		return slot.texture != null ? slot.textureId : null;
+	}
+
+	public Identifier customAssetTextureId(CustomAssetCatalog.StickerAsset asset) {
+		if (asset == null) {
+			return null;
+		}
+		return switch (asset.sourceKind()) {
+			case RESOURCE_LOCATION -> Identifier.tryParse(asset.resourceId());
+			case FILE -> customAssetTextureId(asset.fileOrZipPath());
+			case ZIP_ENTRY -> {
+				if (asset.fileOrZipPath() == null || asset.zipEntryName().isBlank()) {
+					yield null;
+				}
+				String key = "zip:" + asset.fileOrZipPath().toAbsolutePath().normalize() + "#" + asset.zipEntryName();
+				MediaSlot slot = getOrCreateCustomSlot(key);
+				if (!slot.decodeInFlight.get() && slot.texture == null && slot.pendingFrame.get() == null
+						&& Files.isRegularFile(asset.fileOrZipPath())) {
+					requestBytesDecode(slot, () -> CustomAssetCatalog.readStickerBytes(asset), key);
+				}
+				flushPendingUpload(slot);
+				yield slot.texture != null ? slot.textureId : null;
+			}
+		};
+	}
+
+	public void clearCustomAssetCache() {
+		Minecraft mc = Minecraft.getInstance();
+		TextureManager manager = mc != null ? mc.getTextureManager() : null;
+		for (MediaSlot slot : this.customAssetSlots.values()) {
+			releaseSlotTexture(slot, manager);
+		}
+		this.customAssetSlots.clear();
+	}
+
+	private MediaSlot getOrCreateCustomSlot(String key) {
 		MediaSlot slot = this.customAssetSlots.get(key);
 		if (slot == null) {
 			if (this.customAssetSlots.size() >= MAX_CUSTOM_ASSET_CACHE) {
@@ -210,12 +252,8 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 					MeltTapeClientMod.MOD_ID, "custom_asset_" + this.slotSeq.incrementAndGet());
 			slot = new MediaSlot("asset:" + key, texId);
 			this.customAssetSlots.put(key, slot);
-			if (Files.isRegularFile(pngPath)) {
-				requestStaticImageDecode(slot, pngPath);
-			}
 		}
-		flushPendingUpload(slot);
-		return slot.texture != null ? slot.textureId : null;
+		return slot;
 	}
 
 	public void tick(long deltaMs) {
@@ -290,17 +328,26 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		return slot;
 	}
 
+	@FunctionalInterface
+	private interface ByteLoader {
+		byte[] load() throws IOException;
+	}
+
 	private void requestStaticImageDecode(MediaSlot slot, Path imagePath) {
+		requestBytesDecode(slot, () -> Files.readAllBytes(imagePath), imagePath.toString());
+	}
+
+	private void requestBytesDecode(MediaSlot slot, ByteLoader loader, String label) {
 		if (!slot.decodeInFlight.compareAndSet(false, true)) {
 			return;
 		}
 		this.decoderExecutor.execute(() -> {
 			try {
-				byte[] bytes = Files.readAllBytes(imagePath);
+				byte[] bytes = loader.load();
 				DecodedFrame decoded = decodeImageBytes(0, bytes);
 				slot.pendingFrame.set(decoded);
 			} catch (IOException | RuntimeException ex) {
-				LOGGER.warn("Failed to decode image {}", imagePath, ex);
+				LOGGER.warn("Failed to decode image {}", label, ex);
 			} finally {
 				slot.decodeInFlight.set(false);
 			}

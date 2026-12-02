@@ -8,6 +8,7 @@ import com.melttape.client.ui.book.WidgetHandleRenderer;
 import com.melttape.client.ui.book.WidgetHandleRenderer.HandleHit;
 import com.melttape.client.ui.context.ContextMenuOverlay;
 import com.melttape.client.ui.context.ContextMenuOverlay.MenuItem;
+import com.melttape.client.ui.media.ClientStickerPackCatalog;
 import com.melttape.client.ui.media.JournalSounds;
 import com.melttape.client.ui.media.PageMusicPlayer;
 import com.melttape.client.ui.media.SbClipTexturePlayer;
@@ -28,10 +29,15 @@ import com.melttape.core.scrapbook.StrokePoint;
 import com.melttape.core.scrapbook.StrokeTool;
 import com.melttape.core.storage.CustomAssetCatalog;
 import com.melttape.core.storage.CustomAssetCatalog.CustomAsset;
+import com.melttape.core.storage.CustomAssetCatalog.StickerAsset;
+import com.melttape.core.storage.CustomAssetCatalog.StickerPack;
 import com.melttape.core.storage.EntryKind;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.melttape.core.storage.StoryCollection;
+import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -106,6 +112,10 @@ public final class BookCanvasPanel {
 	private record StickerChoiceHit(Rect rect, String text, int bgHex, int borderHex, String assetId) {
 	}
 
+	private record PackTabHit(Rect rect, String packId) {
+	}
+
+	private final ClientStickerPackCatalog stickerCatalog = new ClientStickerPackCatalog();
 	private boolean editMode = false;
 	private int activeInkColor = INK_PALETTE[2];
 	private Rect musicPillRect = new Rect(0, 0, 0, 0);
@@ -127,9 +137,15 @@ public final class BookCanvasPanel {
 	private final List<CaptionHit> captionHits = new ArrayList<>();
 	private final List<InkSwatchHit> inkSwatchHits = new ArrayList<>();
 	private final List<StickerChoiceHit> stickerChoiceHits = new ArrayList<>();
+	private final List<PackTabHit> stickerPackTabHits = new ArrayList<>();
 
 	private boolean stickerPickerOpen = false;
 	private Rect stickerPickerRect = new Rect(0, 0, 0, 0);
+	private Rect stickerOpenFolderRect = new Rect(0, 0, 0, 0);
+	private Rect stickerRefreshRect = new Rect(0, 0, 0, 0);
+	private String activeStickerPackId = "stamps";
+	private int stickerPickerScrollRow = 0;
+	private int stickerPickerMaxScroll = 0;
 	private int stickerTargetPage = 0;
 	private double stickerTargetNx = 0.2;
 	private double stickerTargetNy = 0.2;
@@ -230,7 +246,7 @@ public final class BookCanvasPanel {
 		}
 
 		if (this.stickerPickerOpen) {
-			renderStickerPicker(graphics, font, controller, layout, mouseX, mouseY);
+			renderStickerPicker(graphics, font, controller, layout, player, mouseX, mouseY);
 		}
 
 		if (this.editMode) {
@@ -881,9 +897,9 @@ public final class BookCanvasPanel {
 			AlbumSessionController controller,
 			SbClipTexturePlayer player) {
 		String assetId = widget.properties.getOrDefault("assetId", "");
-		if (CustomAssetCatalog.isSafeAssetId(assetId)) {
-			Path stickerPath = controller.library().stickersDir().resolve(assetId + ".png");
-			Identifier stickerTex = player.customAssetTextureId(stickerPath);
+		if (!assetId.isBlank()) {
+			Identifier stickerTex = this.stickerCatalog.resolveTextureByAssetId(
+					controller.library().rootDir(), assetId, player);
 			if (stickerTex != null) {
 				graphics.blit(RenderPipelines.GUI_TEXTURED, stickerTex,
 						box.x(), box.y(), 0.0f, 0.0f, box.width(), box.height(), box.width(), box.height());
@@ -938,18 +954,60 @@ public final class BookCanvasPanel {
 			Font font,
 			AlbumSessionController controller,
 			DraftCLayout layout,
+			SbClipTexturePlayer player,
 			int mouseX,
 			int mouseY) {
 		this.stickerChoiceHits.clear();
-		List<CustomAsset> customStickers = CustomAssetCatalog.listStickers(controller.library().rootDir());
-		int total = BUILTIN_STICKERS.size() + Math.min(6, customStickers.size());
-		int cols = 2;
-		int rows = (total + 1) / 2;
-		int cellW = 64;
-		int cellH = 18;
+		this.stickerPackTabHits.clear();
+
+		List<StickerPack> allPacks = this.stickerCatalog.packs(controller.library().rootDir());
+		boolean activeExists = "stamps".equals(this.activeStickerPackId);
+		StickerPack selectedPack = null;
+		for (StickerPack pack : allPacks) {
+			if (pack.id().equals(this.activeStickerPackId)) {
+				selectedPack = pack;
+				activeExists = true;
+				break;
+			}
+		}
+		if (!activeExists) {
+			this.activeStickerPackId = "stamps";
+			this.stickerPickerScrollRow = 0;
+		}
+
 		int pad = 6;
-		int w = cols * cellW + (cols - 1) * 4 + pad * 2;
-		int h = rows * cellH + (rows - 1) * 4 + pad * 2 + 12;
+		int w = 216;
+		int tabGap = 4;
+		int tabH = 14;
+		int tabsStartY = 19;
+
+		// Pre-measure wrapped pack tabs to compute dynamic picker height
+		record TabEntry(String id, String label, int width) {}
+		List<TabEntry> tabs = new ArrayList<>();
+		String stampsLbl = Component.translatable("melt_tape.sticker.pack.stamps").getString();
+		tabs.add(new TabEntry("stamps", stampsLbl, Math.min(72, Math.max(36, font.width(stampsLbl) + 10))));
+		for (StickerPack pack : allPacks) {
+			String lbl = "custom".equals(pack.id())
+					? Component.translatable("melt_tape.sticker.pack.custom").getString()
+					: pack.displayName();
+			String ell = SlateTheme.ellipsize(font, lbl, 64);
+			tabs.add(new TabEntry(pack.id(), ell, Math.min(74, Math.max(36, font.width(ell) + 10))));
+		}
+
+		int tabRows = 1;
+		int probeX = pad;
+		for (TabEntry t : tabs) {
+			if (probeX > pad && probeX + t.width() > w - pad) {
+				tabRows++;
+				probeX = pad;
+			}
+			probeX += t.width() + tabGap;
+		}
+		int tabsBlockH = tabRows * (tabH + 3);
+		int contentBodyH = selectedPack == null
+				? 4 * (18 + 4) + (allPacks.isEmpty() ? 14 : 0)
+				: 2 * 48 + 6;
+		int h = tabsStartY + tabsBlockH + 4 + contentBodyH + pad;
 
 		int sx = Math.max(8, Math.min(layout.outerPanel().right() - w - 8, this.stickerPickerRect.x()));
 		int sy = Math.max(8, Math.min(layout.outerPanel().bottom() - h - 8, this.stickerPickerRect.y()));
@@ -957,38 +1015,148 @@ public final class BookCanvasPanel {
 
 		graphics.fill(sx + 2, sy + 2, sx + w + 2, sy + h + 2, SlateTheme.DROPDOWN_SHADOW);
 		SlateTheme.drawCard(graphics, sx, sy, w, h, SlateTheme.SURFACE_BG, SlateTheme.ACCENT_CYAN);
-		SlateTheme.drawText(graphics, font,
-				SlateTheme.ellipsize(font, Component.translatable("melt_tape.menu.insert_sticker"), w - 12),
-				sx + pad, sy + 4, SlateTheme.TEXT_MUTED);
 
-		int idx = 0;
-		for (BuiltinSticker bs : BUILTIN_STICKERS) {
-			int r = idx / cols;
-			int c = idx % cols;
-			int cx = sx + pad + c * (cellW + 4);
-			int cy = sy + pad + 12 + r * (cellH + 4);
-			Rect cell = new Rect(cx, cy, cellW, cellH);
-			boolean hover = cell.contains(mouseX, mouseY);
-			SlateTheme.drawCard(graphics, cx, cy, cellW, cellH, bs.bgHex(), hover ? 0xFFFFFFFF : bs.borderHex());
-			String lbl = SlateTheme.ellipsize(font, bs.text(), cellW - 6);
-			graphics.text(font, lbl, cx + (cellW - font.width(lbl)) / 2, cy + 5, 0xFFFEF3C7, true);
-			this.stickerChoiceHits.add(new StickerChoiceHit(cell, bs.text(), bs.bgHex(), bs.borderHex(), ""));
-			idx++;
+		// Header: title + Open Stickers Folder + Reload Sticker Packs icons
+		this.stickerOpenFolderRect = new Rect(sx + w - 37, sy + 3, 14, 12);
+		this.stickerRefreshRect = new Rect(sx + w - 20, sy + 3, 14, 12);
+		String headerTitle = Component.translatable("melt_tape.menu.insert_sticker").getString();
+		if (this.stickerOpenFolderRect.contains(mouseX, mouseY)) {
+			headerTitle = Component.translatable("melt_tape.sticker.open_folder").getString();
+		} else if (this.stickerRefreshRect.contains(mouseX, mouseY)) {
+			headerTitle = Component.translatable("melt_tape.sticker.refresh").getString();
 		}
-		for (int i = 0; i < Math.min(6, customStickers.size()); i++) {
-			CustomAsset asset = customStickers.get(i);
-			int r = idx / cols;
-			int c = idx % cols;
-			int cx = sx + pad + c * (cellW + 4);
-			int cy = sy + pad + 12 + r * (cellH + 4);
-			Rect cell = new Rect(cx, cy, cellW, cellH);
-			boolean hover = cell.contains(mouseX, mouseY);
-			SlateTheme.drawCard(graphics, cx, cy, cellW, cellH, SlateTheme.INPUT_BG, hover ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
-			String lbl = SlateTheme.ellipsize(font, asset.displayName(), cellW - 6);
-			graphics.text(font, lbl, cx + 4, cy + 5, SlateTheme.TEXT_PRIMARY, SlateTheme.TEXT_SHADOW);
-			this.stickerChoiceHits.add(new StickerChoiceHit(cell, asset.displayName(), 0, 0, asset.id()));
-			idx++;
+		SlateTheme.drawText(graphics, font,
+				SlateTheme.ellipsize(font, headerTitle, w - 48),
+				sx + pad, sy + 5, SlateTheme.TEXT_MUTED);
+
+		SlateTheme.drawCard(graphics,
+				this.stickerOpenFolderRect.x(), this.stickerOpenFolderRect.y(),
+				this.stickerOpenFolderRect.width(), this.stickerOpenFolderRect.height(),
+				SlateTheme.INPUT_BG,
+				this.stickerOpenFolderRect.contains(mouseX, mouseY) ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
+		graphics.text(font, "📁", this.stickerOpenFolderRect.x() + 3, this.stickerOpenFolderRect.y() + 2,
+				SlateTheme.TEXT_PRIMARY, SlateTheme.TEXT_SHADOW);
+
+		SlateTheme.drawCard(graphics,
+				this.stickerRefreshRect.x(), this.stickerRefreshRect.y(),
+				this.stickerRefreshRect.width(), this.stickerRefreshRect.height(),
+				SlateTheme.INPUT_BG,
+				this.stickerRefreshRect.contains(mouseX, mouseY) ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
+		graphics.text(font, "↻", this.stickerRefreshRect.x() + 4, this.stickerRefreshRect.y() + 2,
+				SlateTheme.TEXT_PRIMARY, SlateTheme.TEXT_SHADOW);
+
+		// Render pack tabs
+		int tx = sx + pad;
+		int ty = sy + tabsStartY;
+		for (TabEntry t : tabs) {
+			if (tx > sx + pad && tx + t.width() > sx + w - pad) {
+				tx = sx + pad;
+				ty += tabH + 3;
+			}
+			Rect tabRect = new Rect(tx, ty, t.width(), tabH);
+			boolean active = t.id().equals(this.activeStickerPackId);
+			boolean hover = tabRect.contains(mouseX, mouseY);
+			SlateTheme.drawCard(graphics, tabRect.x(), tabRect.y(), tabRect.width(), tabRect.height(),
+					active ? SlateTheme.SURFACE_ACTIVE : SlateTheme.INPUT_BG,
+					active || hover ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
+			String ell = SlateTheme.ellipsize(font, t.label(), tabRect.width() - 6);
+			graphics.text(font, ell,
+					tabRect.x() + (tabRect.width() - font.width(ell)) / 2,
+					tabRect.y() + 3,
+					active ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY,
+					SlateTheme.TEXT_SHADOW);
+			this.stickerPackTabHits.add(new PackTabHit(tabRect, t.id()));
+			tx += t.width() + tabGap;
 		}
+
+		int contentY = sy + tabsStartY + tabsBlockH + 4;
+		if (selectedPack == null) {
+			this.stickerPickerMaxScroll = 0;
+			this.stickerPickerScrollRow = 0;
+			int cols = 2;
+			int cellW = (w - pad * 2 - 4) / cols;
+			int cellH = 18;
+			int idx = 0;
+			for (BuiltinSticker bs : BUILTIN_STICKERS) {
+				int r = idx / cols;
+				int c = idx % cols;
+				int cx = sx + pad + c * (cellW + 4);
+				int cy = contentY + r * (cellH + 4);
+				Rect cell = new Rect(cx, cy, cellW, cellH);
+				boolean hover = cell.contains(mouseX, mouseY);
+				SlateTheme.drawCard(graphics, cx, cy, cellW, cellH, bs.bgHex(), hover ? 0xFFFFFFFF : bs.borderHex());
+				String lbl = SlateTheme.ellipsize(font, bs.text(), cellW - 8);
+				graphics.text(font, lbl, cx + (cellW - font.width(lbl)) / 2, cy + 5, 0xFFFEF3C7, true);
+				this.stickerChoiceHits.add(new StickerChoiceHit(cell, bs.text(), bs.bgHex(), bs.borderHex(), ""));
+				idx++;
+			}
+			if (allPacks.isEmpty()) {
+				String hint = SlateTheme.ellipsize(font,
+						Component.translatable("melt_tape.sticker.empty_pack").getString(), w - pad * 2);
+				graphics.text(font, hint, sx + pad, contentY + 4 * (cellH + 4) + 2, SlateTheme.TEXT_MUTED, SlateTheme.TEXT_SHADOW);
+			}
+		} else {
+			List<StickerAsset> stickers = selectedPack.stickers();
+			int cols = 3;
+			int gap = 5;
+			int cellW = (w - pad * 2 - gap * (cols - 1) - 6) / cols;
+			int cellH = 48;
+			int visibleRows = 2;
+			int totalRows = (stickers.size() + cols - 1) / cols;
+			this.stickerPickerMaxScroll = Math.max(0, totalRows - visibleRows);
+			this.stickerPickerScrollRow = Math.max(0, Math.min(this.stickerPickerMaxScroll, this.stickerPickerScrollRow));
+
+			int startIdx = this.stickerPickerScrollRow * cols;
+			int endIdx = Math.min(stickers.size(), startIdx + visibleRows * cols);
+			for (int i = startIdx; i < endIdx; i++) {
+				int rel = i - startIdx;
+				int r = rel / cols;
+				int c = rel % cols;
+				int cx = sx + pad + c * (cellW + gap);
+				int cy = contentY + r * (cellH + 4);
+				Rect cell = new Rect(cx, cy, cellW, cellH);
+				boolean hover = cell.contains(mouseX, mouseY);
+				SlateTheme.drawCard(graphics, cx, cy, cellW, cellH,
+						SlateTheme.INPUT_BG, hover ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
+
+				StickerAsset asset = stickers.get(i);
+				Identifier previewTex = player.customAssetTextureId(asset);
+				if (previewTex != null) {
+					graphics.blit(RenderPipelines.GUI_TEXTURED, previewTex,
+							cx + (cellW - 30) / 2, cy + 3, 0.0f, 0.0f, 30, 30, 30, 30);
+				} else {
+					graphics.text(font, "...", cx + (cellW - font.width("...")) / 2, cy + 14,
+							SlateTheme.TEXT_MUTED, SlateTheme.TEXT_SHADOW);
+				}
+				String lbl = SlateTheme.ellipsize(font, asset.displayName(), cellW - 6);
+				graphics.text(font, lbl,
+						cx + (cellW - font.width(lbl)) / 2,
+						cy + 36,
+						SlateTheme.TEXT_PRIMARY, SlateTheme.TEXT_SHADOW);
+				this.stickerChoiceHits.add(new StickerChoiceHit(cell, asset.displayName(), 0, 0, asset.assetId()));
+			}
+
+			if (this.stickerPickerMaxScroll > 0) {
+				int trackX = sx + w - 6;
+				int trackY = contentY;
+				int trackH = visibleRows * cellH + 4;
+				graphics.fill(trackX, trackY, trackX + 2, trackY + trackH, SlateTheme.BORDER_SUBTLE);
+				int thumbH = Math.max(16, trackH * visibleRows / Math.max(1, totalRows));
+				int thumbY = trackY + (int) ((trackH - thumbH) * (this.stickerPickerScrollRow / (double) this.stickerPickerMaxScroll));
+				graphics.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, SlateTheme.ACCENT_CYAN);
+			}
+		}
+	}
+
+	public boolean mouseScrolled(double mouseX, double mouseY, double verticalAmount) {
+		if (!this.stickerPickerOpen || !this.stickerPickerRect.contains((int) mouseX, (int) mouseY)) {
+			return false;
+		}
+		if (this.stickerPickerMaxScroll > 0 && verticalAmount != 0.0) {
+			int delta = verticalAmount < 0 ? 1 : -1;
+			this.stickerPickerScrollRow = Math.max(0, Math.min(this.stickerPickerMaxScroll, this.stickerPickerScrollRow + delta));
+		}
+		return true;
 	}
 
 	public boolean mouseClicked(
@@ -1009,6 +1177,29 @@ public final class BookCanvasPanel {
 			int screenH) {
 		if (this.stickerPickerOpen) {
 			if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+				if (this.stickerOpenFolderRect.contains(mouseX, mouseY)) {
+					try {
+						Path dir = controller.library().stickersDir();
+						Files.createDirectories(dir);
+						Blaze3D.openPath(dir);
+					} catch (IOException ex) {
+						LOGGER.warn("Failed to open stickers folder", ex);
+					}
+					return true;
+				}
+				if (this.stickerRefreshRect.contains(mouseX, mouseY)) {
+					player.clearCustomAssetCache();
+					this.stickerCatalog.refresh(controller.library().rootDir());
+					this.stickerPickerScrollRow = 0;
+					return true;
+				}
+				for (PackTabHit tab : this.stickerPackTabHits) {
+					if (tab.rect().contains(mouseX, mouseY)) {
+						this.activeStickerPackId = tab.packId();
+						this.stickerPickerScrollRow = 0;
+						return true;
+					}
+				}
 				for (StickerChoiceHit hit : this.stickerChoiceHits) {
 					if (hit.rect().contains(mouseX, mouseY)) {
 						Map<String, String> props = hit.assetId().isEmpty()
@@ -1018,7 +1209,7 @@ public final class BookCanvasPanel {
 										"borderHex", Integer.toHexString(hit.borderHex()))
 								: Map.of("assetId", hit.assetId(), "text", hit.text());
 						double w = hit.assetId().isEmpty() ? 0.28 : 0.24;
-						double h = hit.assetId().isEmpty() ? 0.14 : 0.20;
+						double h = hit.assetId().isEmpty() ? 0.14 : 0.22;
 						controller.addWidget(this.stickerTargetPage, new CanvasWidget(
 								controller.nextWidgetId("sticker"), "sticker",
 								this.stickerTargetNx, this.stickerTargetNy, w, h, 3.0f, 5, "", props));
@@ -1026,6 +1217,9 @@ public final class BookCanvasPanel {
 						this.stickerPickerOpen = false;
 						return true;
 					}
+				}
+				if (this.stickerPickerRect.contains(mouseX, mouseY)) {
+					return true;
 				}
 			}
 			this.stickerPickerOpen = false;
