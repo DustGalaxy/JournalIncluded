@@ -1,0 +1,47 @@
+package com.melttape.core.media;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Arrays;
+import org.junit.jupiter.api.Test;
+
+class ImageScalerTest {
+	@Test
+	void convertsAbgrToArgbAndScalesWithEvenDimensions() {
+		// ABGR: A=0xFF, B=0x11, G=0x22, R=0x33 -> ARGB: 0xFF332211
+		int[] abgr = new int[19 * 11];
+		Arrays.fill(abgr, 0xFF112233);
+
+		int[] argb = ImageScaler.abgrToArgb(abgr);
+		assertEquals(0xFF332211, argb[0]);
+
+		ImageScaler.ScaledImage evenNoUpscale = ImageScaler.scaleToFit(argb, 19, 11, 100, 100, true);
+		assertEquals(18, evenNoUpscale.width());
+		assertEquals(10, evenNoUpscale.height());
+
+		ImageScaler.ScaledImage downscaled = ImageScaler.scaleToFit(argb, 19, 11, 10, 10, true);
+		assertEquals(0, downscaled.width() % 2);
+		assertEquals(0, downscaled.height() % 2);
+		assertTrue(downscaled.width() <= 10 && downscaled.height() <= 10);
+	}
+
+	@Test
+	void encodesJpegPngAndThumbnails() throws Exception {
+		int[] argb = new int[32 * 24];
+		Arrays.fill(argb, 0xFF4488CC);
+
+		byte[] jpeg = ImageScaler.encodeJpeg(argb, 32, 24, 0.85f);
+		assertTrue(jpeg.length > 10);
+		assertEquals((byte) 0xFF, jpeg[0]);
+		assertEquals((byte) 0xD8, jpeg[1]);
+
+		byte[] png = ImageScaler.encodePng(argb, 32, 24);
+		assertTrue(png.length > 10);
+		assertEquals((byte) 0x89, png[0]);
+		assertEquals((byte) 0x50, png[1]);
+
+		byte[] thumb = ImageScaler.encodeThumbnailPng(argb, 32, 24, 16, 16);
+		assertEquals((byte) 0x89, thumb[0]);
+	}
+}

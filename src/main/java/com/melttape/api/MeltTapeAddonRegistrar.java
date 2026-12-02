@@ -1,0 +1,12 @@
+package com.melttape.api;
+
+/**
+ * Registrar passed to {@link MeltTapeAddon#onRegister(MeltTapeAddonRegistrar)}.
+ */
+public interface MeltTapeAddonRegistrar {
+	void registerWidgetType(WidgetTypeDescriptor descriptor);
+
+	void registerTimelineFilter(TimelineFilterContributor filter);
+
+	void registerExporter(MediaExporter exporter);
+}

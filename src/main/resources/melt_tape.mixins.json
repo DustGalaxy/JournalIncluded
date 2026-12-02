@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "com.melttape.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "GameRendererCaptureMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

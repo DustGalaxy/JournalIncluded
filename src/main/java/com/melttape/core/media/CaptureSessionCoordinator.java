@@ -1,0 +1,469 @@
+package com.melttape.core.media;
+
+import com.melttape.config.MeltTapeConfig;
+import com.melttape.core.scrapbook.CanvasBook;
+import com.melttape.core.scrapbook.CanvasWidget;
+import com.melttape.core.storage.CrossInstanceLibrary;
+import com.melttape.core.storage.EntryKind;
+import com.melttape.core.storage.ScrapbookEntryMetadata;
+import com.melttape.core.storage.WorldSource;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import javax.imageio.ImageIO;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Pure-Java coordinator for background frame scaling, JPEG/PNG encoding, rolling clip buffering,
+ * and persisting captured photos and {@code .sbclip} recordings to {@link CrossInstanceLibrary}.
+ */
+public final class CaptureSessionCoordinator implements AutoCloseable {
+	public static final long DEFAULT_RING_MEMORY_BYTES = 128L * 1024L * 1024L;
+	private static final int MAX_PENDING_ENCODES = 4;
+	private static final int THUMB_MAX_WIDTH = 480;
+	private static final int THUMB_MAX_HEIGHT = 270;
+	private static final DateTimeFormatter ID_TIME_FORMAT =
+			DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC);
+	private static final Logger LOGGER = LoggerFactory.getLogger("melt_tape");
+
+	public record CaptureContext(
+			WorldSource world,
+			String dimension,
+			String biome,
+			String titlePrefix) {
+
+		public CaptureContext {
+			world = world != null ? world : new WorldSource("unknown", "Unknown World", false, "");
+			dimension = dimension == null || dimension.isBlank() ? "minecraft:overworld" : dimension.trim();
+			biome = biome == null ? "" : biome.trim();
+			titlePrefix = titlePrefix == null ? "" : titlePrefix.trim();
+		}
+	}
+
+	public record SavedMediaResult(
+			String entryId,
+			EntryKind kind,
+			Path mediaPath,
+			int frameCount,
+			long durationMs) {
+	}
+
+	private final CrossInstanceLibrary library;
+	private final long maxMemoryBytes;
+	private final ExecutorService executor;
+	private final AtomicInteger pendingEncodes = new AtomicInteger(0);
+	private final AtomicInteger idSequence = new AtomicInteger(0);
+	private final AtomicBoolean closed = new AtomicBoolean(false);
+	private final Object clipStateLock = new Object();
+
+	private ClipRingBuffer ringBuffer;
+	private long lastCaptureTimestampMs = Long.MIN_VALUE;
+	private int configuredPreSeconds;
+	private int configuredFps;
+	private PendingClipRequest pendingClipRequest;
+
+	public CaptureSessionCoordinator(CrossInstanceLibrary library, MeltTapeConfig config) {
+		this(library, config, DEFAULT_RING_MEMORY_BYTES);
+	}
+
+	public CaptureSessionCoordinator(
+			CrossInstanceLibrary library,
+			MeltTapeConfig config,
+			long maxMemoryBytes) {
+		this.library = Objects.requireNonNull(library, "library must not be null");
+		Objects.requireNonNull(config, "config must not be null");
+		if (maxMemoryBytes <= 0L) {
+			throw new IllegalArgumentException("maxMemoryBytes must be positive");
+		}
+		this.maxMemoryBytes = maxMemoryBytes;
+		config.sanitize();
+		this.configuredPreSeconds = config.preSeconds;
+		this.configuredFps = config.targetFps;
+		this.ringBuffer = createRingBuffer(config, maxMemoryBytes);
+		this.executor = Executors.newSingleThreadExecutor(r -> {
+			Thread t = new Thread(r, "melt-tape-encoder");
+			t.setDaemon(true);
+			return t;
+		});
+	}
+
+	private static ClipRingBuffer createRingBuffer(MeltTapeConfig cfg, long maxMemoryBytes) {
+		long maxDurationMs = Math.max(1000L, cfg.preSeconds * 1000L);
+		int maxFrames = Math.max(10, cfg.preSeconds * cfg.targetFps);
+		return new ClipRingBuffer(maxDurationMs, maxFrames, maxMemoryBytes);
+	}
+
+	public CrossInstanceLibrary library() {
+		return this.library;
+	}
+
+	public synchronized boolean shouldCaptureFrame(long nowMs, int targetFps) {
+		if (this.closed.get()) {
+			return false;
+		}
+		int safeFps = Math.max(1, targetFps);
+		long intervalMs = Math.max(1L, 1000L / safeFps);
+		if (this.lastCaptureTimestampMs == Long.MIN_VALUE
+				|| (nowMs - this.lastCaptureTimestampMs) >= intervalMs) {
+			this.lastCaptureTimestampMs = nowMs;
+			return true;
+		}
+		return false;
+	}
+
+	public synchronized void reconfigure(MeltTapeConfig config) {
+		Objects.requireNonNull(config, "config must not be null");
+		config.sanitize();
+		if (config.preSeconds != this.configuredPreSeconds || config.targetFps != this.configuredFps) {
+			this.configuredPreSeconds = config.preSeconds;
+			this.configuredFps = config.targetFps;
+			this.ringBuffer = createRingBuffer(config, this.maxMemoryBytes);
+			synchronized (this.clipStateLock) {
+				this.pendingClipRequest = null;
+			}
+		}
+	}
+
+	public int bufferedFrameCount() {
+		synchronized (this) {
+			return this.ringBuffer.frameCount();
+		}
+	}
+
+	public boolean isCapturingPostRoll() {
+		synchronized (this) {
+			return this.ringBuffer.isCapturingPostRoll();
+		}
+	}
+
+	/**
+	 * Queues an ABGR frame from GPU readback to be scaled, JPEG-encoded, and pushed to the clip ring buffer.
+	 * Returns {@code false} if the encoder queue is saturated or the coordinator is closed.
+	 */
+	public boolean submitRawFrameForBuffer(
+			int[] abgrPixels,
+			int srcW,
+			int srcH,
+			long timestampMs,
+			MeltTapeConfig config,
+			CaptureContext context,
+			Consumer<SavedMediaResult> onClipSaved) {
+		if (this.closed.get() || abgrPixels == null || srcW <= 0 || srcH <= 0) {
+			return false;
+		}
+		if (this.pendingEncodes.get() >= MAX_PENDING_ENCODES) {
+			return false;
+		}
+
+		final int maxW = config.maxWidth;
+		final int maxH = config.maxHeight;
+		final float jpegQuality = config.jpegQuality;
+		final int fps = config.targetFps;
+		this.pendingEncodes.incrementAndGet();
+
+		this.executor.execute(() -> {
+			try {
+				int[] argb = ImageScaler.abgrToArgb(abgrPixels);
+				ImageScaler.ScaledImage scaled = ImageScaler.scaleToFit(argb, srcW, srcH, maxW, maxH, true);
+				byte[] jpeg = ImageScaler.encodeJpeg(scaled.argbPixels(), scaled.width(), scaled.height(), jpegQuality);
+				VideoFrame frame = new VideoFrame(timestampMs, scaled.width(), scaled.height(), jpeg);
+
+				Optional<List<VideoFrame>> completed;
+				PendingClipRequest request = null;
+				synchronized (CaptureSessionCoordinator.this) {
+					this.ringBuffer.pushFrame(frame);
+					completed = this.ringBuffer.pollCompletedCapture();
+					if (completed.isPresent()) {
+						synchronized (this.clipStateLock) {
+							request = this.pendingClipRequest;
+							this.pendingClipRequest = null;
+						}
+					}
+				}
+
+				if (completed.isPresent()) {
+					CaptureContext effectiveCtx = request != null ? request.context : context;
+					Consumer<SavedMediaResult> effectiveCb = request != null ? request.callback : onClipSaved;
+					persistCompletedClip(completed.get(), fps, timestampMs, effectiveCtx, effectiveCb);
+				}
+			} catch (IOException | RuntimeException ex) {
+				LOGGER.warn("Failed to process ring-buffer frame", ex);
+			} finally {
+				this.pendingEncodes.decrementAndGet();
+			}
+		});
+		return true;
+	}
+
+	/**
+	 * Triggers a ShadowPlay-style instant clip capture combining pre-roll and post-roll frames.
+	 */
+	public void triggerInstantClip(
+			long nowMs,
+			int postSeconds,
+			int targetFps,
+			CaptureContext context,
+			Consumer<SavedMediaResult> onClipSaved) {
+		if (this.closed.get()) {
+			return;
+		}
+		long postDurationMs = Math.max(0L, postSeconds * 1000L);
+		Optional<List<VideoFrame>> immediate;
+		synchronized (this) {
+			this.ringBuffer.startCapture(nowMs, postDurationMs);
+			immediate = this.ringBuffer.pollCompletedCapture();
+			if (immediate.isEmpty()) {
+				synchronized (this.clipStateLock) {
+					this.pendingClipRequest = new PendingClipRequest(context, onClipSaved, targetFps);
+				}
+			}
+		}
+
+		if (immediate.isPresent()) {
+			List<VideoFrame> frames = immediate.get();
+			this.executor.execute(() -> persistCompletedClip(frames, targetFps, nowMs, context, onClipSaved));
+		}
+	}
+
+	/**
+	 * Forces any in-progress post-roll capture to finalize and persist immediately.
+	 */
+	public void flushPendingClip(long nowMs) {
+		if (this.closed.get()) {
+			return;
+		}
+		Optional<List<VideoFrame>> completed;
+		PendingClipRequest request = null;
+		synchronized (this) {
+			this.ringBuffer.finishCaptureNow();
+			completed = this.ringBuffer.pollCompletedCapture();
+			if (completed.isPresent()) {
+				synchronized (this.clipStateLock) {
+					request = this.pendingClipRequest;
+					this.pendingClipRequest = null;
+				}
+			}
+		}
+		if (completed.isPresent()) {
+			PendingClipRequest req = request;
+			List<VideoFrame> frames = completed.get();
+			this.executor.execute(() -> persistCompletedClip(
+					frames,
+					req != null ? req.fps : this.configuredFps,
+					nowMs,
+					req != null ? req.context : new CaptureContext(null, null, null, null),
+					req != null ? req.callback : null));
+		}
+	}
+
+	/**
+	 * Queues an ABGR screenshot frame to be saved as a PNG photo + thumbnail + scrapbook entry.
+	 */
+	public boolean submitPhotoCapture(
+			int[] abgrPixels,
+			int srcW,
+			int srcH,
+			long nowMs,
+			MeltTapeConfig config,
+			CaptureContext context,
+			Consumer<SavedMediaResult> onPhotoSaved) {
+		if (this.closed.get() || abgrPixels == null || srcW <= 0 || srcH <= 0) {
+			return false;
+		}
+		final int maxW = config.maxWidth;
+		final int maxH = config.maxHeight;
+
+		this.executor.execute(() -> {
+			try {
+				int[] argb = ImageScaler.abgrToArgb(abgrPixels);
+				ImageScaler.ScaledImage scaled = ImageScaler.scaleToFit(argb, srcW, srcH, maxW, maxH, false);
+				byte[] pngBytes = ImageScaler.encodePng(scaled.argbPixels(), scaled.width(), scaled.height());
+				byte[] thumbBytes = ImageScaler.encodeThumbnailPng(
+						scaled.argbPixels(), scaled.width(), scaled.height(), THUMB_MAX_WIDTH, THUMB_MAX_HEIGHT);
+
+				String entryId = generateEntryId(nowMs);
+				Path entryDir = this.library.entryDirectory(entryId);
+				this.library.ensureDirectories();
+				Files.createDirectories(entryDir);
+
+				Path photoFile = entryDir.resolve("photo.png");
+				Path thumbFile = entryDir.resolve("thumb.png");
+				writeBytesAtomically(photoFile, pngBytes);
+				writeBytesAtomically(thumbFile, thumbBytes);
+
+				ScrapbookEntryMetadata metadata = buildMetadata(
+						entryId, EntryKind.PHOTO, nowMs, context,
+						"photo.png", "thumb.png", 0L, scaled.width(), scaled.height(), 0);
+				this.library.createEntry(metadata);
+				this.library.saveBook(entryId, createDefaultBook("photo", "photo.png"));
+
+				if (onPhotoSaved != null) {
+					onPhotoSaved.accept(new SavedMediaResult(entryId, EntryKind.PHOTO, photoFile, 1, 0L));
+				}
+			} catch (IOException | RuntimeException ex) {
+				LOGGER.warn("Failed to persist photo capture", ex);
+			}
+		});
+		return true;
+	}
+
+	public String generateEntryId(long epochMs) {
+		int seq = this.idSequence.incrementAndGet() & 0xFFFF;
+		return "mt_" + ID_TIME_FORMAT.format(Instant.ofEpochMilli(Math.max(0L, epochMs))) + "_"
+				+ String.format("%04x", seq);
+	}
+
+	private void persistCompletedClip(
+			List<VideoFrame> frames,
+			int fps,
+			long nowMs,
+			CaptureContext context,
+			Consumer<SavedMediaResult> onClipSaved) {
+		if (frames == null || frames.isEmpty()) {
+			LOGGER.debug("Skipping empty completed clip capture");
+			return;
+		}
+		try {
+			VideoFrame first = frames.get(0);
+			VideoFrame last = frames.get(frames.size() - 1);
+			long durationMs = Math.max(0L, last.timestampMs() - first.timestampMs());
+			int safeFps = Math.max(1, fps);
+
+			String entryId = generateEntryId(nowMs);
+			Path entryDir = this.library.entryDirectory(entryId);
+			this.library.ensureDirectories();
+			Files.createDirectories(entryDir);
+
+			Path clipFile = entryDir.resolve("clip.sbclip");
+			SbClipCodec.write(clipFile, first.width(), first.height(), safeFps, frames);
+
+			VideoFrame thumbSource = frames.get(frames.size() / 2);
+			byte[] thumbBytes = encodeThumbFromJpeg(thumbSource.jpegBytes());
+			Path thumbFile = entryDir.resolve("thumb.png");
+			writeBytesAtomically(thumbFile, thumbBytes);
+
+			ScrapbookEntryMetadata metadata = buildMetadata(
+					entryId, EntryKind.CLIP, nowMs, context,
+					"clip.sbclip", "thumb.png", durationMs, first.width(), first.height(), safeFps);
+			this.library.createEntry(metadata);
+			this.library.saveBook(entryId, createDefaultBook("clip", "clip.sbclip"));
+
+			if (onClipSaved != null) {
+				onClipSaved.accept(new SavedMediaResult(entryId, EntryKind.CLIP, clipFile, frames.size(), durationMs));
+			}
+		} catch (IOException | RuntimeException ex) {
+			LOGGER.warn("Failed to persist completed clip", ex);
+		}
+	}
+
+	private static byte[] encodeThumbFromJpeg(byte[] jpegBytes) throws IOException {
+		var buffered = ImageIO.read(new ByteArrayInputStream(jpegBytes));
+		if (buffered == null) {
+			throw new IOException("Failed to decode JPEG thumbnail frame");
+		}
+		int w = buffered.getWidth();
+		int h = buffered.getHeight();
+		int[] argb = buffered.getRGB(0, 0, w, h, null, 0, w);
+		return ImageScaler.encodeThumbnailPng(argb, w, h, THUMB_MAX_WIDTH, THUMB_MAX_HEIGHT);
+	}
+
+	private static ScrapbookEntryMetadata buildMetadata(
+			String entryId,
+			EntryKind kind,
+			long createdEpochMs,
+			CaptureContext context,
+			String mediaFileName,
+			String thumbFileName,
+			long durationMs,
+			int width,
+			int height,
+			int fps) {
+		CaptureContext ctx = context != null ? context : new CaptureContext(null, null, null, null);
+		ScrapbookEntryMetadata meta = new ScrapbookEntryMetadata();
+		meta.id = entryId;
+		meta.kind = kind;
+		meta.createdEpochMs = createdEpochMs;
+		String baseTitle = !ctx.titlePrefix().isEmpty()
+				? ctx.titlePrefix()
+				: ctx.world().displayName();
+		meta.title = baseTitle + (kind == EntryKind.CLIP ? " Clip" : " Photo");
+		meta.world = ctx.world();
+		meta.dimension = ctx.dimension();
+		meta.biome = ctx.biome();
+		meta.mediaFileName = mediaFileName;
+		meta.thumbnailFileName = thumbFileName;
+		meta.durationMs = durationMs;
+		meta.width = width;
+		meta.height = height;
+		meta.fps = fps;
+		meta.sanitize();
+		return meta;
+	}
+
+	private static CanvasBook createDefaultBook(String widgetTypeId, String mediaFileName) {
+		CanvasBook book = new CanvasBook();
+		book.addWidget(0, new CanvasWidget(
+				"primary_media",
+				widgetTypeId,
+				0.08,
+				0.10,
+				0.84,
+				0.64,
+				0.0f,
+				1,
+				"polaroid",
+				Map.of("media", mediaFileName)));
+		return book;
+	}
+
+	private static void writeBytesAtomically(Path target, byte[] bytes) throws IOException {
+		Path parent = target.getParent();
+		if (parent != null) {
+			Files.createDirectories(parent);
+		}
+		Path tmp = Files.createTempFile(parent, target.getFileName().toString() + ".", ".tmp");
+		try {
+			Files.write(tmp, bytes);
+			Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+		} finally {
+			Files.deleteIfExists(tmp);
+		}
+	}
+
+	@Override
+	public void close() {
+		if (this.closed.compareAndSet(false, true)) {
+			this.executor.shutdown();
+			try {
+				if (!this.executor.awaitTermination(5, TimeUnit.SECONDS)) {
+					this.executor.shutdownNow();
+				}
+			} catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+				this.executor.shutdownNow();
+			}
+		}
+	}
+
+	private record PendingClipRequest(
+			CaptureContext context,
+			Consumer<SavedMediaResult> callback,
+			int fps) {
+	}
+}

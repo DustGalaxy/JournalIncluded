@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "melt_tape-gametest",
+  "version": "1.0.0",
+  "name": "Melt Tape GameTests",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": [
+      "com.melttape.gametest.MeltTapeClientGameTest"
+    ]
+  },
+  "depends": {
+    "melt_tape": "*",
+    "fabric-client-gametest-api-v1": "*"
+  }
+}

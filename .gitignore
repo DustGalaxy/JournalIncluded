@@ -1,0 +1,32 @@
+# gradle
+.gradle/
+build/
+out/
+classes/
+
+# eclipse / idea / vscode
+*.launch
+.idea/
+*.iml
+*.ipr
+*.iws
+.settings/
+.vscode/
+bin/
+.classpath
+.project
+
+# macos
+*.DS_Store
+
+# fabric
+run/
+logs/
+mods/
+
+# java / local
+hs_err_*.log
+replay_*.log
+*.hprof
+*.jfr
+AGENT_PROGRESS.md

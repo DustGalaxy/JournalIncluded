@@ -1,0 +1,78 @@
+package com.melttape.core.media;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.melttape.config.MeltTapeConfig;
+import com.melttape.core.storage.CrossInstanceLibrary;
+import com.melttape.core.storage.EntryKind;
+import com.melttape.core.storage.ScrapbookEntryMetadata;
+import com.melttape.core.storage.WorldSource;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class CaptureSessionCoordinatorTest {
+	@TempDir
+	Path tempDir;
+
+	@Test
+	void enforcesFpsPacingAndPersistsPhotoAndClipEntries() throws Exception {
+		CrossInstanceLibrary library = new CrossInstanceLibrary(this.tempDir.resolve("MeltTape"));
+		MeltTapeConfig cfg = new MeltTapeConfig();
+		cfg.maxWidth = 64;
+		cfg.maxHeight = 64;
+		cfg.targetFps = 20; // 50ms interval
+		cfg.postSeconds = 1;
+
+		CaptureSessionCoordinator.CaptureContext context = new CaptureSessionCoordinator.CaptureContext(
+				new WorldSource("sp_test", "Тест Мир", false, ""),
+				"minecraft:overworld",
+				"minecraft:meadow",
+				"Тест Мир");
+
+		int[] abgr = new int[32 * 24];
+		Arrays.fill(abgr, 0xFF2266AA);
+
+		try (CaptureSessionCoordinator coordinator = new CaptureSessionCoordinator(library, cfg)) {
+			assertTrue(coordinator.shouldCaptureFrame(1_000L, 20));
+			assertFalse(coordinator.shouldCaptureFrame(1_010L, 20));
+			assertTrue(coordinator.shouldCaptureFrame(1_055L, 20));
+
+			CompletableFuture<CaptureSessionCoordinator.SavedMediaResult> photoFuture = new CompletableFuture<>();
+			assertTrue(coordinator.submitPhotoCapture(
+					abgr, 32, 24, 1_100L, cfg, context, photoFuture::complete));
+
+			CaptureSessionCoordinator.SavedMediaResult photoResult = photoFuture.get(5, TimeUnit.SECONDS);
+			assertEquals(EntryKind.PHOTO, photoResult.kind());
+			assertTrue(Files.isRegularFile(photoResult.mediaPath()));
+			assertTrue(Files.isRegularFile(photoResult.mediaPath().getParent().resolve("thumb.png")));
+			assertTrue(Files.isRegularFile(photoResult.mediaPath().getParent().resolve("book.json")));
+
+			// Push pre-roll frame, trigger clip, then push post-roll frames until completion
+			CompletableFuture<CaptureSessionCoordinator.SavedMediaResult> clipFuture = new CompletableFuture<>();
+			assertTrue(coordinator.submitRawFrameForBuffer(
+					abgr, 32, 24, 2_000L, cfg, context, null));
+			coordinator.triggerInstantClip(2_000L, 1, cfg.targetFps, context, clipFuture::complete);
+			assertTrue(coordinator.submitRawFrameForBuffer(
+					abgr, 32, 24, 2_500L, cfg, context, null));
+			assertTrue(coordinator.submitRawFrameForBuffer(
+					abgr, 32, 24, 3_100L, cfg, context, null));
+
+			CaptureSessionCoordinator.SavedMediaResult clipResult = clipFuture.get(5, TimeUnit.SECONDS);
+			assertEquals(EntryKind.CLIP, clipResult.kind());
+			assertTrue(clipResult.frameCount() >= 3);
+			assertTrue(Files.isRegularFile(clipResult.mediaPath()));
+			assertEquals(clipResult.frameCount(), SbClipCodec.readHeader(clipResult.mediaPath()).frameCount());
+
+			List<ScrapbookEntryMetadata> all = library.listAllEntries();
+			assertEquals(2, all.size());
+		}
+	}
+}

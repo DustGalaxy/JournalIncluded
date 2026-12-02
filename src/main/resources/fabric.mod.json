@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "melt_tape",
+  "version": "${version}",
+  "name": "Melt Tape",
+  "description": "Cross-instance instant clip recorder and living adventure scrapbook with timelines, stories, and addon support.",
+  "authors": [
+    "DustGalaxy"
+  ],
+  "contact": {
+    "homepage": "https://github.com/DustGalaxy/MeltTape",
+    "sources": "https://github.com/DustGalaxy/MeltTape",
+    "issues": "https://github.com/DustGalaxy/MeltTape/issues"
+  },
+  "license": "MIT",
+  "icon": "assets/melt_tape/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.melttape.MeltTapeClientMod"
+    ]
+  },
+  "mixins": [
+    "melt_tape.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

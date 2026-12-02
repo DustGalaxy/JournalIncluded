@@ -1,0 +1,151 @@
+package com.melttape.api;
+
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Central registry for built-in and addon-contributed widget types, timeline filters, and media exporters.
+ */
+public final class MeltTapeAddonRegistry {
+	private final Map<String, MeltTapeAddon> addons = new LinkedHashMap<>();
+	private final Map<String, WidgetTypeDescriptor> widgetTypes = new LinkedHashMap<>();
+	private final Map<String, TimelineFilterContributor> timelineFilters = new LinkedHashMap<>();
+	private final Map<String, MediaExporter> exporters = new LinkedHashMap<>();
+
+	public MeltTapeAddonRegistry() {
+		registerBuiltInWidgetTypes();
+	}
+
+	private void registerBuiltInWidgetTypes() {
+		registerWidgetTypeInternal(new WidgetTypeDescriptor("photo", "melt_tape.widget.photo", 180, 120, true, true));
+		registerWidgetTypeInternal(new WidgetTypeDescriptor("clip", "melt_tape.widget.clip", 200, 120, true, true));
+		registerWidgetTypeInternal(new WidgetTypeDescriptor("text", "melt_tape.widget.text", 160, 64, true, true));
+		registerWidgetTypeInternal(new WidgetTypeDescriptor("sticker", "melt_tape.widget.sticker", 64, 64, true, true));
+		registerWidgetTypeInternal(new WidgetTypeDescriptor("item_chip", "melt_tape.widget.item_chip", 96, 28, false, true));
+		registerWidgetTypeInternal(new WidgetTypeDescriptor("pip_note", "melt_tape.widget.pip_note", 140, 110, false, true));
+		registerWidgetTypeInternal(new WidgetTypeDescriptor("skin_badge", "melt_tape.widget.skin_badge", 56, 72, false, false));
+	}
+
+	/**
+	 * Validates and registers an addon and all components it exposes through its registrar.
+	 */
+	public synchronized void registerAddon(MeltTapeAddon addon) {
+		if (addon == null) {
+			throw new IllegalArgumentException("addon must not be null");
+		}
+		String addonId = requireNonBlank(addon.addonId(), "addonId");
+		String displayName = requireNonBlank(addon.displayName(), "displayName");
+		if (displayName.isEmpty()) {
+			throw new IllegalArgumentException("displayName must not be blank");
+		}
+		if (this.addons.containsKey(addonId)) {
+			throw new IllegalArgumentException("Duplicate addonId: " + addonId);
+		}
+
+		// Stage registrations into temporary collections so a failing addon never leaves partial state.
+		Map<String, WidgetTypeDescriptor> stagedWidgets = new LinkedHashMap<>();
+		Map<String, TimelineFilterContributor> stagedFilters = new LinkedHashMap<>();
+		Map<String, MediaExporter> stagedExporters = new LinkedHashMap<>();
+
+		MeltTapeAddonRegistrar registrar = new MeltTapeAddonRegistrar() {
+			@Override
+			public void registerWidgetType(WidgetTypeDescriptor descriptor) {
+				if (descriptor == null) {
+					throw new IllegalArgumentException("WidgetTypeDescriptor must not be null");
+				}
+				String id = descriptor.typeId();
+				if (widgetTypes.containsKey(id) || stagedWidgets.containsKey(id)) {
+					throw new IllegalArgumentException("Duplicate widget typeId: " + id);
+				}
+				stagedWidgets.put(id, descriptor);
+			}
+
+			@Override
+			public void registerTimelineFilter(TimelineFilterContributor filter) {
+				if (filter == null) {
+					throw new IllegalArgumentException("TimelineFilterContributor must not be null");
+				}
+				String id = requireNonBlank(filter.filterId(), "filterId");
+				if (timelineFilters.containsKey(id) || stagedFilters.containsKey(id)) {
+					throw new IllegalArgumentException("Duplicate timeline filterId: " + id);
+				}
+				stagedFilters.put(id, filter);
+			}
+
+			@Override
+			public void registerExporter(MediaExporter exporter) {
+				if (exporter == null) {
+					throw new IllegalArgumentException("MediaExporter must not be null");
+				}
+				String id = requireNonBlank(exporter.formatId(), "formatId");
+				requireNonBlank(exporter.fileExtension(), "fileExtension");
+				if (exporters.containsKey(id) || stagedExporters.containsKey(id)) {
+					throw new IllegalArgumentException("Duplicate exporter formatId: " + id);
+				}
+				stagedExporters.put(id, exporter);
+			}
+		};
+
+		addon.onRegister(registrar);
+
+		this.addons.put(addonId, addon);
+		this.widgetTypes.putAll(stagedWidgets);
+		this.timelineFilters.putAll(stagedFilters);
+		this.exporters.putAll(stagedExporters);
+	}
+
+	private void registerWidgetTypeInternal(WidgetTypeDescriptor descriptor) {
+		if (this.widgetTypes.containsKey(descriptor.typeId())) {
+			throw new IllegalArgumentException("Duplicate widget typeId: " + descriptor.typeId());
+		}
+		this.widgetTypes.put(descriptor.typeId(), descriptor);
+	}
+
+	/**
+	 * Registers a built-in exporter during mod initialization without requiring an external addon.
+	 */
+	public synchronized void registerBuiltInExporter(MediaExporter exporter) {
+		if (exporter == null) {
+			throw new IllegalArgumentException("MediaExporter must not be null");
+		}
+		String id = requireNonBlank(exporter.formatId(), "formatId");
+		requireNonBlank(exporter.fileExtension(), "fileExtension");
+		if (this.exporters.containsKey(id)) {
+			throw new IllegalArgumentException("Duplicate exporter formatId: " + id);
+		}
+		this.exporters.put(id, exporter);
+	}
+
+	public synchronized Collection<WidgetTypeDescriptor> widgetTypes() {
+		return Collections.unmodifiableList(new java.util.ArrayList<>(this.widgetTypes.values()));
+	}
+
+	public synchronized Optional<WidgetTypeDescriptor> findWidgetType(String typeId) {
+		if (typeId == null) {
+			return Optional.empty();
+		}
+		return Optional.ofNullable(this.widgetTypes.get(typeId.trim()));
+	}
+
+	public synchronized Collection<TimelineFilterContributor> timelineFilters() {
+		return Collections.unmodifiableList(new java.util.ArrayList<>(this.timelineFilters.values()));
+	}
+
+	public synchronized Collection<MediaExporter> exporters() {
+		return Collections.unmodifiableList(new java.util.ArrayList<>(this.exporters.values()));
+	}
+
+	public synchronized Collection<MeltTapeAddon> registeredAddons() {
+		return Collections.unmodifiableList(new java.util.ArrayList<>(this.addons.values()));
+	}
+
+	private static String requireNonBlank(String value, String fieldName) {
+		if (value == null || value.isBlank()) {
+			throw new IllegalArgumentException(fieldName + " must not be blank");
+		}
+		return value.trim();
+	}
+}
