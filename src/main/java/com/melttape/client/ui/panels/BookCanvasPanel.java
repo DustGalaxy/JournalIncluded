@@ -3,13 +3,18 @@ package com.melttape.client.ui.panels;
 import com.melttape.MeltTapeClientMod;
 import com.melttape.api.MediaExporter;
 import com.melttape.api.MeltTapeAddon;
+import com.melttape.client.ui.book.PageFlipAnimator;
 import com.melttape.client.ui.book.WidgetHandleRenderer;
 import com.melttape.client.ui.book.WidgetHandleRenderer.HandleHit;
 import com.melttape.client.ui.context.ContextMenuOverlay;
 import com.melttape.client.ui.context.ContextMenuOverlay.MenuItem;
+import com.melttape.client.ui.media.JournalSounds;
+import com.melttape.client.ui.media.PageMusicPlayer;
 import com.melttape.client.ui.media.SbClipTexturePlayer;
+import com.melttape.client.ui.slate.InlineTextEditor;
 import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.core.scrapbook.AlbumSessionController;
+import com.melttape.core.scrapbook.AlbumSessionController.NormalizedBounds;
 import com.melttape.core.scrapbook.BookCoverStyle;
 import com.melttape.core.scrapbook.BookLayoutCalculator;
 import com.melttape.core.scrapbook.BookLayoutCalculator.DraftCLayout;
@@ -30,6 +35,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -45,15 +53,33 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.WrittenBookContent;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.entity.SignText;
+import net.minecraft.world.level.block.entity.SignTextSlot;
+import net.minecraft.world.phys.BlockHitResult;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Physical 2-page open book panel with direct-manipulation handles, right-click context menus,
  * autonomous {@code .sbclip} playback, Item Chips, collapsible PiP notes, and arrow drawing.
  */
 public final class BookCanvasPanel {
+	private static final Logger LOGGER = LoggerFactory.getLogger(MeltTapeClientMod.MOD_ID);
 	private static final List<String> VANILLA_TRACKS = List.of(
 			"", "C418 — Sweden", "Lena Raine — Otherside", "Lena Raine — Pigstep", "C418 — Aria Math");
 	private static final List<String> FRAME_STYLES = List.of("polaroid", "tape", "corners", "clean");
+	private static final ExecutorService EXPORT_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "melt-tape-exporter");
+		t.setDaemon(true);
+		return t;
+	});
+
+	private record BookmarkHit(Rect rect, String storyId) {
+	}
+
+	private record ClipControlHit(Rect playRect, Rect scrubRect, Rect widgetBox, float rotationDeg, String mediaKey) {
+	}
 
 	private boolean editMode = false;
 	private Rect musicPillRect = new Rect(0, 0, 0, 0);
@@ -62,11 +88,13 @@ public final class BookCanvasPanel {
 	private Rect toolSelRect = new Rect(0, 0, 0, 0);
 	private Rect toolArrowRect = new Rect(0, 0, 0, 0);
 	private Rect toolUndoRect = new Rect(0, 0, 0, 0);
-	private Rect prevSpreadRect = new Rect(0, 0, 0, 0);
-	private Rect nextSpreadRect = new Rect(0, 0, 0, 0);
-	private Rect addSpreadRect = new Rect(0, 0, 0, 0);
-	private Rect clipPlayRect = new Rect(0, 0, 0, 0);
-	private Rect clipScrubRect = new Rect(0, 0, 0, 0);
+	private Rect entryTitleRect = new Rect(0, 0, 0, 0);
+	private Rect newStoryTabRect = new Rect(0, 0, 0, 0);
+	private Rect prevCurlRect = new Rect(0, 0, 0, 0);
+	private Rect nextCurlRect = new Rect(0, 0, 0, 0);
+
+	private final List<BookmarkHit> storyBookmarkHits = new ArrayList<>();
+	private final List<ClipControlHit> clipControlHits = new ArrayList<>();
 
 	private String activeDragWidgetId = "";
 	private int activeDragPage = -1;
@@ -96,27 +124,37 @@ public final class BookCanvasPanel {
 			DraftCLayout layout,
 			AlbumSessionController controller,
 			SbClipTexturePlayer player,
+			PageMusicPlayer musicPlayer,
+			PageFlipAnimator flipAnimator,
 			int mouseX,
 			int mouseY) {
-		ScrapbookEntryMetadata entry = controller.selectedEntry().orElse(null);
-		player.loadEntry(controller.library(), entry);
+		this.clipControlHits.clear();
+		this.entryTitleRect = new Rect(0, 0, 0, 0);
+		this.musicPillRect = new Rect(0, 0, 0, 0);
+		this.favBtnRect = new Rect(0, 0, 0, 0);
+		this.prevCurlRect = new Rect(0, 0, 0, 0);
+		this.nextCurlRect = new Rect(0, 0, 0, 0);
 
-		renderTopBar(graphics, font, layout.bookHeaderBar(), controller, entry, mouseX, mouseY);
-		renderStoryBookmarks(graphics, font, layout.bookCover(), controller);
+		ScrapbookEntryMetadata entry = controller.selectedEntry().orElse(null);
+		player.syncActiveEntry(entry != null ? entry.id : "");
+
+		renderStoryBookmarks(graphics, font, layout.bookCover(), controller, mouseX, mouseY);
 
 		BookCoverStyle coverStyle = controller.activeCoverStyle();
 		PaperStyle paperStyle = controller.activePaperStyle();
-		SlateTheme.drawPhysicalBook(graphics, layout, coverStyle, paperStyle);
+		int ribbonColor = resolveRibbonColor(controller, entry);
+		renderRightEdgeQuillTabs(graphics, font, layout.bookCover(), coverStyle, controller, mouseX, mouseY);
+		SlateTheme.drawPhysicalBook(graphics, layout, coverStyle, paperStyle, ribbonColor);
 
 		CanvasBook book = controller.activeBook();
 		int leftIdx = controller.leftPageIndex();
 		int rightIdx = controller.rightPageIndex();
 
 		if (leftIdx < book.pageCount()) {
-			renderPageContent(graphics, font, layout.leftPage(), book.page(leftIdx), controller, player, entry, paperStyle, true, mouseX, mouseY);
+			renderPageContent(graphics, font, layout.leftPage(), book.page(leftIdx), controller, player, musicPlayer, entry, paperStyle, true, mouseX, mouseY);
 		}
 		if (rightIdx < book.pageCount()) {
-			renderPageContent(graphics, font, layout.rightPage(), book.page(rightIdx), controller, player, entry, paperStyle, false, mouseX, mouseY);
+			renderPageContent(graphics, font, layout.rightPage(), book.page(rightIdx), controller, player, musicPlayer, entry, paperStyle, false, mouseX, mouseY);
 		}
 
 		// Live stroke preview while drawing an arrow
@@ -127,131 +165,147 @@ public final class BookCanvasPanel {
 			}
 		}
 
-		// Slim 1-line bottom hint (replaces bulky bottom toolbar)
-		Rect hintRect = layout.toolbar();
-		String hintText = this.editMode
-				? Component.translatable("melt_tape.book.hint_edit").getString()
-				: Component.translatable("melt_tape.book.hint_read").getString();
-		SlateTheme.drawText(
-				graphics, font,
-				SlateTheme.ellipsize(font, hintText, hintRect.width() - 90),
-				hintRect.x(), hintRect.y() + 2, SlateTheme.TEXT_MUTED);
-		String styleTag = coverStyle.name() + " / " + paperStyle.name();
-		SlateTheme.drawText(
-				graphics, font, styleTag,
-				hintRect.right() - font.width(styleTag), hintRect.y() + 2, SlateTheme.TEXT_MUTED);
+		if (flipAnimator != null) {
+			flipAnimator.render(graphics, layout, paperStyle);
+		}
+
+		// Subtle whisper hint below the book in edit mode (no boxes, never touches center ribbon)
+		if (this.editMode) {
+			Rect hintRect = layout.toolbar();
+			String hintText = SlateTheme.ellipsize(
+					font,
+					Component.translatable("melt_tape.book.hint_edit").getString(),
+					Math.max(40, layout.leftPage().width()));
+			graphics.text(font, hintText, layout.bookCover().x() + 2, hintRect.y() + 2, 0xBBCBD5E1, true);
+		}
 	}
 
-	private void renderTopBar(
+	private static int resolveRibbonColor(AlbumSessionController controller, ScrapbookEntryMetadata entry) {
+		String activeStoryId = controller.activeStoryFilterId();
+		if (activeStoryId != null && !activeStoryId.isEmpty()) {
+			for (StoryCollection story : controller.stories()) {
+				if (Objects.equals(story.id, activeStoryId)) {
+					return story.accentHex;
+				}
+			}
+		}
+		if (entry != null && !entry.storyIds.isEmpty()) {
+			String firstId = entry.storyIds.get(0);
+			for (StoryCollection story : controller.stories()) {
+				if (Objects.equals(story.id, firstId)) {
+					return story.accentHex;
+				}
+			}
+		}
+		return 0xFFC0392B;
+	}
+
+	private void renderRightEdgeQuillTabs(
 			GuiGraphicsExtractor graphics,
 			Font font,
-			Rect bar,
+			Rect bookCover,
+			BookCoverStyle coverStyle,
 			AlbumSessionController controller,
-			ScrapbookEntryMetadata entry,
 			int mouseX,
 			int mouseY) {
-		int x = bar.x();
-		int y = bar.y() + 2;
-		int h = 16;
+		int tx = bookCover.right() - 1;
+		int ty = bookCover.y() + 14;
+		int tabW = 17;
+		int tabH = 19;
 
-		// Music track pill
-		String track = entry != null && !entry.musicTrackId.isEmpty() ? entry.musicTrackId : "♪ Track";
-		String trackLabel = SlateTheme.ellipsize(font, "♪ " + track, 95);
-		int trackW = font.width(trackLabel) + 8;
-		this.musicPillRect = new Rect(x, y, trackW, h);
-		SlateTheme.drawCard(graphics, x, y, trackW, h,
-				this.musicPillRect.contains(mouseX, mouseY) ? SlateTheme.SURFACE_HOVER : SlateTheme.SURFACE_BG,
-				SlateTheme.BORDER_SUBTLE);
-		SlateTheme.drawText(graphics, font, trackLabel, x + 4, y + 4, SlateTheme.ACCENT_CYAN);
-		x += trackW + 4;
-
-		// Favorite toggle
-		boolean fav = entry != null && entry.favorite;
-		this.favBtnRect = new Rect(x, y, 16, h);
-		SlateTheme.drawCard(graphics, x, y, 16, h,
-				fav ? SlateTheme.SURFACE_ACTIVE : SlateTheme.SURFACE_BG,
-				fav ? SlateTheme.WARNING : SlateTheme.BORDER_SUBTLE);
-		SlateTheme.drawCenteredText(graphics, font, "★", x + 8, y + 4, fav ? SlateTheme.WARNING : SlateTheme.TEXT_MUTED);
-		x += 20;
-
-		// Edit mode toggle
-		Component editComp = Component.translatable(this.editMode ? "melt_tape.book.done" : "melt_tape.book.edit");
-		int editW = Math.min(82, font.width(editComp) + 10);
-		this.editBtnRect = new Rect(x, y, editW, h);
-		SlateTheme.drawCard(graphics, x, y, editW, h,
-				this.editMode ? SlateTheme.ACCENT_FILL : SlateTheme.SURFACE_BG,
-				this.editMode ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
-		SlateTheme.drawCenteredText(graphics, font,
-				SlateTheme.ellipsize(font, editComp, editW - 6), x + editW / 2, y + 4,
-				this.editMode ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_SECONDARY);
-		x += editW + 4;
+		this.editBtnRect = new Rect(tx, ty, tabW, tabH);
+		boolean hoverEdit = this.editBtnRect.contains(mouseX, mouseY);
+		int quillBg = this.editMode ? SlateTheme.ACCENT_FILL : coverStyle.coverBg();
+		int quillBorder = this.editMode ? SlateTheme.ACCENT_CYAN
+				: (hoverEdit ? 0xFFFFFFFF : coverStyle.trimColor());
+		graphics.fill(tx + 1, ty + 2, tx + tabW + 2, ty + tabH + 2, 0x44000000);
+		SlateTheme.drawCard(graphics, tx, ty, tabW, tabH, quillBg, quillBorder);
+		graphics.text(font, this.editMode ? "✓" : "✎", tx + 5, ty + 5,
+				this.editMode ? SlateTheme.ACCENT_CYAN : coverStyle.trimColor(), true);
 
 		if (this.editMode) {
-			this.toolSelRect = new Rect(x, y, 16, h);
-			this.toolArrowRect = new Rect(x + 18, y, 16, h);
-			this.toolUndoRect = new Rect(x + 36, y, 16, h);
+			int toolW = 15;
+			int toolH = 16;
+			this.toolSelRect = new Rect(tx, ty + tabH + 4, toolW, toolH);
+			this.toolArrowRect = new Rect(tx, ty + tabH + 4 + toolH + 3, toolW, toolH);
+			this.toolUndoRect = new Rect(tx, ty + tabH + 4 + (toolH + 3) * 2, toolW, toolH);
+
 			boolean isSel = controller.activeTool() == AlbumSessionController.Tool.SELECT;
 			boolean isArr = controller.activeTool() == AlbumSessionController.Tool.ARROW;
-			SlateTheme.drawCard(graphics, this.toolSelRect.x(), y, 16, h,
-					isSel ? SlateTheme.ACCENT_FILL : SlateTheme.SURFACE_BG,
-					isSel ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
-			SlateTheme.drawCenteredText(graphics, font, "↖", this.toolSelRect.x() + 8, y + 4,
-					isSel ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_SECONDARY);
-			SlateTheme.drawCard(graphics, this.toolArrowRect.x(), y, 16, h,
-					isArr ? SlateTheme.ACCENT_FILL : SlateTheme.SURFACE_BG,
-					isArr ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
-			SlateTheme.drawCenteredText(graphics, font, "↗", this.toolArrowRect.x() + 8, y + 4,
-					isArr ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_SECONDARY);
-			SlateTheme.drawCard(graphics, this.toolUndoRect.x(), y, 16, h,
-					SlateTheme.SURFACE_BG, SlateTheme.BORDER_SUBTLE);
-			SlateTheme.drawCenteredText(graphics, font, "↶", this.toolUndoRect.x() + 8, y + 4,
-					controller.canUndo() ? SlateTheme.TEXT_PRIMARY : SlateTheme.TEXT_DISABLED);
+
+			drawEdgeToolTab(graphics, font, this.toolSelRect, "↖", isSel,
+					isSel ? SlateTheme.ACCENT_CYAN : 0xFFE2E8F0, coverStyle);
+			drawEdgeToolTab(graphics, font, this.toolArrowRect, "↗", isArr,
+					isArr ? SlateTheme.ACCENT_CYAN : 0xFFE2E8F0, coverStyle);
+			drawEdgeToolTab(graphics, font, this.toolUndoRect, "↶", false,
+					controller.canUndo() ? 0xFFF8FAFC : 0x6694A3B8, coverStyle);
 		} else {
 			this.toolSelRect = new Rect(0, 0, 0, 0);
 			this.toolArrowRect = new Rect(0, 0, 0, 0);
 			this.toolUndoRect = new Rect(0, 0, 0, 0);
 		}
-
-		// Right side: Spread navigation + (+ Page)
-		Component addPageComp = Component.translatable("melt_tape.screen.scrapbook.add_page");
-		int addW = Math.min(68, font.width(addPageComp) + 8);
-		this.addSpreadRect = new Rect(bar.right() - addW, y, addW, h);
-		SlateTheme.drawCard(graphics, this.addSpreadRect.x(), y, addW, h,
-				SlateTheme.ACCENT_FILL, SlateTheme.ACCENT_CYAN);
-		SlateTheme.drawCenteredText(graphics, font,
-				SlateTheme.ellipsize(font, addPageComp, addW - 4),
-				this.addSpreadRect.x() + addW / 2, y + 4, SlateTheme.ACCENT_CYAN);
-
-		this.nextSpreadRect = new Rect(this.addSpreadRect.x() - 18, y, 15, h);
-		String pageCounter = (controller.leftPageIndex() + 1) + "-" + (controller.rightPageIndex() + 1)
-				+ "/" + controller.activeBook().pageCount();
-		int counterW = font.width(pageCounter) + 8;
-		int counterX = this.nextSpreadRect.x() - counterW;
-		this.prevSpreadRect = new Rect(counterX - 16, y, 15, h);
-
-		SlateTheme.drawCard(graphics, this.prevSpreadRect.x(), y, 15, h, SlateTheme.SURFACE_BG, SlateTheme.BORDER_SUBTLE);
-		SlateTheme.drawCenteredText(graphics, font, "◀", this.prevSpreadRect.x() + 7, y + 4, SlateTheme.TEXT_SECONDARY);
-		SlateTheme.drawText(graphics, font, pageCounter, counterX + 4, y + 4, SlateTheme.TEXT_SECONDARY);
-		SlateTheme.drawCard(graphics, this.nextSpreadRect.x(), y, 15, h, SlateTheme.SURFACE_BG, SlateTheme.BORDER_SUBTLE);
-		SlateTheme.drawCenteredText(graphics, font, "▶", this.nextSpreadRect.x() + 7, y + 4, SlateTheme.TEXT_SECONDARY);
 	}
 
-	private void renderStoryBookmarks(GuiGraphicsExtractor graphics, Font font, Rect bookCover, AlbumSessionController controller) {
+	private static void drawEdgeToolTab(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			Rect rect,
+			String glyph,
+			boolean active,
+			int glyphColor,
+			BookCoverStyle coverStyle) {
+		graphics.fill(rect.x() + 1, rect.y() + 1, rect.right() + 2, rect.bottom() + 2, 0x38000000);
+		SlateTheme.drawCard(graphics, rect.x(), rect.y(), rect.width(), rect.height(),
+				active ? SlateTheme.ACCENT_FILL : coverStyle.coverBg(),
+				active ? SlateTheme.ACCENT_CYAN : coverStyle.trimColor());
+		graphics.text(font, glyph, rect.x() + 4, rect.y() + 4, glyphColor, true);
+	}
+
+	private void renderStoryBookmarks(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			Rect bookCover,
+			AlbumSessionController controller,
+			int mouseX,
+			int mouseY) {
+		this.storyBookmarkHits.clear();
 		List<StoryCollection> stories = controller.stories();
-		int rx = bookCover.right() - 12;
-		int ry = bookCover.y() - 9;
-		for (int i = 0; i < Math.min(3, stories.size()); i++) {
+		// Anchor cloth Story tabs above the left cover half so top-right REC/Settings/Close icons stay clear
+		int lx = bookCover.x() + 14;
+		int maxX = bookCover.x() + bookCover.width() / 2 - 8;
+		int baseY = bookCover.y() - 10;
+		for (int i = 0; i < Math.min(4, stories.size()); i++) {
 			StoryCollection story = stories.get(i);
-			String label = SlateTheme.ellipsize(font, story.title, 48);
-			int tabW = font.width(label) + 8;
-			rx -= (tabW + 3);
-			if (rx <= bookCover.x() + 10) {
+			String label = SlateTheme.ellipsize(font, story.title, 54);
+			int tabW = font.width(label) + 9;
+			if (lx + tabW + 18 > maxX) {
 				break;
 			}
+			boolean active = Objects.equals(controller.activeStoryFilterId(), story.id);
+			int ry = active ? baseY - 2 : baseY;
+			int tabH = bookCover.y() - ry + 1;
+			Rect tabRect = new Rect(lx, ry, tabW, tabH);
+			this.storyBookmarkHits.add(new BookmarkHit(tabRect, story.id));
+
+			boolean hovered = tabRect.contains(mouseX, mouseY);
 			int color = story.accentHex | 0xFF000000;
-			graphics.fill(rx, ry, rx + tabW, bookCover.y() + 1, color);
-			graphics.outline(rx, ry, tabW, bookCover.y() - ry + 1, 0x66FFFFFF);
-			graphics.text(font, label, rx + 4, ry + 2, 0xFFFFFFFF, true);
+			graphics.fill(lx + 1, ry + 1, lx + tabW + 1, bookCover.y() + 1, 0x33000000);
+			graphics.fill(lx, ry, lx + tabW, bookCover.y() + 1, color);
+			graphics.outline(lx, ry, tabW, tabH, active ? 0xFFFFFFFF : (hovered ? 0xCCFFFFFF : 0x66FFFFFF));
+			graphics.text(font, label, lx + 4, ry + 2, 0xFFFFFFFF, true);
+			lx += tabW + 3;
+		}
+
+		// Tiny '+' cloth index tab to pin a new Story directly on the book
+		int addW = 13;
+		if (lx + addW <= maxX + 12) {
+			this.newStoryTabRect = new Rect(lx, baseY + 1, addW, bookCover.y() - baseY);
+			boolean hoverAdd = this.newStoryTabRect.contains(mouseX, mouseY);
+			graphics.fill(lx, baseY + 1, lx + addW, bookCover.y() + 1, hoverAdd ? 0xFF334155 : 0xCC1E293B);
+			graphics.outline(lx, baseY + 1, addW, bookCover.y() - baseY, hoverAdd ? 0xFFFFFFFF : 0x88CBD5E1);
+			graphics.text(font, "+", lx + 4, baseY + 2, 0xFFF8FAFC, true);
+		} else {
+			this.newStoryTabRect = new Rect(0, 0, 0, 0);
 		}
 	}
 
@@ -262,6 +316,7 @@ public final class BookCanvasPanel {
 			ScrapbookPage page,
 			AlbumSessionController controller,
 			SbClipTexturePlayer player,
+			PageMusicPlayer musicPlayer,
 			ScrapbookEntryMetadata entry,
 			PaperStyle paper,
 			boolean isLeftPage,
@@ -270,11 +325,33 @@ public final class BookCanvasPanel {
 		graphics.enableScissor(pageRect.x(), pageRect.y(), pageRect.right(), pageRect.bottom());
 
 		if (isLeftPage && entry != null) {
-			String header = SlateTheme.ellipsize(font, entry.title.isEmpty() ? entry.id : entry.title, pageRect.width() - 16);
+			this.favBtnRect = new Rect(pageRect.right() - 18, pageRect.y() + 3, 12, 11);
+			String header = SlateTheme.ellipsize(font, entry.title.isEmpty() ? entry.id : entry.title, pageRect.width() - 30);
+			this.entryTitleRect = new Rect(pageRect.x() + 6, pageRect.y() + 3, Math.max(24, font.width(header) + 6), 12);
+			if (this.editMode && this.entryTitleRect.contains(mouseX, mouseY)) {
+				graphics.outline(this.entryTitleRect.x(), this.entryTitleRect.y(),
+						this.entryTitleRect.width(), this.entryTitleRect.height(), SlateTheme.ACCENT_CYAN);
+			}
 			SlateTheme.drawPaperText(graphics, font, header, pageRect.x() + 8, pageRect.y() + 5, paper.textPrimary(), paper);
+			int starColor = entry.favorite ? 0xFFD97706
+					: (this.favBtnRect.contains(mouseX, mouseY) ? paper.textPrimary() : paper.textMuted());
+			SlateTheme.drawPaperText(graphics, font, entry.favorite ? "★" : "☆",
+					this.favBtnRect.x() + 2, pageRect.y() + 5, starColor, paper);
+			drawEditorialHeaderRule(graphics, pageRect, paper);
 		} else if (!isLeftPage && entry != null) {
-			String worldLine = SlateTheme.ellipsize(font, entry.world.displayName(), pageRect.width() - 16);
+			String track = !entry.musicTrackId.isEmpty() ? entry.musicTrackId : "Track";
+			boolean playingMusic = musicPlayer != null && musicPlayer.isPlaying()
+					&& Objects.equals(musicPlayer.activeTrackId(), entry.musicTrackId);
+			String musicStr = SlateTheme.ellipsize(font, (playingMusic ? "♫ " : "♪ ") + track, Math.max(36, pageRect.width() / 2));
+			int musicW = font.width(musicStr) + 4;
+			this.musicPillRect = new Rect(pageRect.right() - musicW - 6, pageRect.y() + 3, musicW, 12);
+			int musicColor = playingMusic ? 0xFF0284C7
+					: (this.musicPillRect.contains(mouseX, mouseY) ? paper.textPrimary() : paper.textMuted());
+			SlateTheme.drawPaperText(graphics, font, musicStr, this.musicPillRect.x() + 2, pageRect.y() + 5, musicColor, paper);
+
+			String worldLine = SlateTheme.ellipsize(font, entry.world.displayName(), Math.max(24, pageRect.width() - musicW - 20));
 			SlateTheme.drawPaperText(graphics, font, worldLine, pageRect.x() + 8, pageRect.y() + 5, paper.textMuted(), paper);
+			drawEditorialHeaderRule(graphics, pageRect, paper);
 		}
 
 		// Render widgets
@@ -313,13 +390,30 @@ public final class BookCanvasPanel {
 			}
 		}
 
-		// Page number at bottom
+		// Page number & interactive curled page corners
 		String pageNum = "— " + (page.pageIndex + 1) + " —";
-		SlateTheme.drawPaperText(
-				graphics, font, pageNum,
-				pageRect.right() - font.width(pageNum) - 8,
-				pageRect.bottom() - 12,
-				paper.textMuted(), paper);
+		if (isLeftPage) {
+			SlateTheme.drawPaperText(
+					graphics, font, pageNum,
+					pageRect.right() - font.width(pageNum) - 8,
+					pageRect.bottom() - 12,
+					paper.textMuted(), paper);
+			if (controller.spreadIndex() > 0) {
+				this.prevCurlRect = new Rect(pageRect.x(), pageRect.bottom() - 16, 16, 16);
+				drawPageCornerCurl(graphics, font, this.prevCurlRect, true, "◀",
+						this.prevCurlRect.contains(mouseX, mouseY), paper);
+			}
+		} else {
+			SlateTheme.drawPaperText(
+					graphics, font, pageNum,
+					pageRect.x() + 8,
+					pageRect.bottom() - 12,
+					paper.textMuted(), paper);
+			boolean hasNext = controller.spreadIndex() + 1 < controller.activeBook().spreadCount();
+			this.nextCurlRect = new Rect(pageRect.right() - 16, pageRect.bottom() - 16, 16, 16);
+			drawPageCornerCurl(graphics, font, this.nextCurlRect, false, hasNext ? "▶" : "+",
+					this.nextCurlRect.contains(mouseX, mouseY), paper);
+		}
 
 		graphics.disableScissor();
 
@@ -337,6 +431,43 @@ public final class BookCanvasPanel {
 		}
 	}
 
+	private static void drawPageCornerCurl(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			Rect rect,
+			boolean bottomLeft,
+			String glyph,
+			boolean hovered,
+			PaperStyle paper) {
+		int foldBg = hovered ? SlateTheme.ACCENT_FILL : paper.edge1();
+		int foldShade = SlateTheme.withAlpha(paper.borderColor(), hovered ? 0xCC : 0x88);
+		// Stepped paper curl corner
+		for (int step = 0; step < 14; step++) {
+			int len = 14 - step;
+			if (bottomLeft) {
+				graphics.fill(rect.x(), rect.y() + 2 + step, rect.x() + len, rect.y() + 3 + step, foldBg);
+			} else {
+				graphics.fill(rect.right() - len, rect.y() + 2 + step, rect.right(), rect.y() + 3 + step, foldBg);
+			}
+		}
+		graphics.outline(rect.x(), rect.y(), rect.width(), rect.height(), foldShade);
+		int textColor = hovered ? SlateTheme.ACCENT_CYAN : paper.textMuted();
+		SlateTheme.drawPaperText(graphics, font, glyph, rect.x() + 5, rect.y() + 4, textColor, paper);
+	}
+
+	private static void drawEditorialHeaderRule(GuiGraphicsExtractor graphics, Rect pageRect, PaperStyle paper) {
+		int ruleY = pageRect.y() + 16;
+		int ruleColor = SlateTheme.withAlpha(paper.borderColor(), 0x88);
+		int leftX = pageRect.x() + 8;
+		int rightX = pageRect.right() - 8;
+		if (rightX - leftX > 20) {
+			int midX = (leftX + rightX) / 2;
+			graphics.fill(leftX, ruleY, midX - 4, ruleY + 1, ruleColor);
+			graphics.fill(midX + 4, ruleY, rightX, ruleY + 1, ruleColor);
+			graphics.fill(midX - 1, ruleY - 1, midX + 2, ruleY + 2, ruleColor);
+		}
+	}
+
 	private void renderWidget(
 			GuiGraphicsExtractor graphics,
 			Font font,
@@ -348,12 +479,32 @@ public final class BookCanvasPanel {
 			PaperStyle paper,
 			int mouseX,
 			int mouseY) {
-		switch (widget.typeId) {
-			case "photo", "clip" -> renderMediaWidget(graphics, font, box, widget, player, entry, paper);
-			case "item_chip" -> renderItemChipWidget(graphics, font, box, widget, paper, mouseX, mouseY);
-			case "pip_note" -> renderPipNoteWidget(graphics, font, box, widget, paper);
-			case "sticker" -> renderStickerWidget(graphics, font, box, widget);
-			default -> renderTextWidget(graphics, font, box, widget, paper);
+		boolean rotated = Math.abs(widget.rotationDeg) > 0.01f;
+		if (rotated) {
+			float cx = box.x() + box.width() / 2.0f;
+			float cy = box.y() + box.height() / 2.0f;
+			graphics.pose().pushMatrix();
+			graphics.pose().rotateAbout((float) Math.toRadians(widget.rotationDeg), cx, cy);
+		}
+		try {
+			// Soft physical drop shadow beneath lifted paper/photo elements
+			boolean collapsedPip = "pip_note".equals(widget.typeId)
+					&& "true".equalsIgnoreCase(widget.properties.get("collapsed"));
+			int shadowH = collapsedPip ? 16 : box.height();
+			graphics.fill(box.x() + 2, box.y() + 2, box.right() + 2, box.y() + shadowH + 2, 0x2E000000);
+			graphics.fill(box.x() + 3, box.y() + 3, box.right() + 3, box.y() + shadowH + 3, 0x16000000);
+
+			switch (widget.typeId) {
+				case "photo", "clip" -> renderMediaWidget(graphics, font, box, widget, controller, player, entry, paper);
+				case "item_chip" -> renderItemChipWidget(graphics, font, box, widget, paper, mouseX, mouseY);
+				case "pip_note" -> renderPipNoteWidget(graphics, font, box, widget, paper);
+				case "sticker" -> renderStickerWidget(graphics, font, box, widget);
+				default -> renderTextWidget(graphics, font, box, widget, paper);
+			}
+		} finally {
+			if (rotated) {
+				graphics.pose().popMatrix();
+			}
 		}
 	}
 
@@ -362,20 +513,16 @@ public final class BookCanvasPanel {
 			Font font,
 			Rect box,
 			CanvasWidget widget,
+			AlbumSessionController controller,
 			SbClipTexturePlayer player,
 			ScrapbookEntryMetadata entry,
 			PaperStyle paper) {
 		String frame = widget.frameId == null || widget.frameId.isBlank() ? "polaroid" : widget.frameId;
 		int pad = "clean".equals(frame) ? 0 : 4;
-		int bottomPad = "polaroid".equals(frame) ? 12 : pad;
+		int bottomPad = "polaroid".equals(frame) ? 13 : pad;
 
 		if (!"clean".equals(frame)) {
 			SlateTheme.drawCard(graphics, box.x(), box.y(), box.width(), box.height(), paper.cardBg(), paper.borderColor());
-		}
-		if ("polaroid".equals(frame) || "tape".equals(frame)) {
-			int tapeW = Math.min(28, box.width() / 3);
-			graphics.fill(box.x() + box.width() / 2 - tapeW / 2, box.y() - 2,
-					box.x() + box.width() / 2 + tapeW / 2, box.y() + 3, 0xBBF59E0B);
 		}
 
 		int imgX = box.x() + pad;
@@ -383,7 +530,13 @@ public final class BookCanvasPanel {
 		int imgW = Math.max(8, box.width() - pad * 2);
 		int imgH = Math.max(8, box.height() - pad - bottomPad);
 
-		Identifier texId = player.textureId();
+		// Inner photo matte border
+		if (!"clean".equals(frame)) {
+			graphics.outline(imgX - 1, imgY - 1, imgW + 2, imgH + 2, SlateTheme.withAlpha(paper.borderColor(), 0x77));
+		}
+
+		String mediaKey = SbClipTexturePlayer.mediaKey(entry, widget);
+		Identifier texId = player.textureIdFor(controller.library(), entry, widget);
 		if (texId != null) {
 			graphics.blit(RenderPipelines.GUI_TEXTURED, texId, imgX, imgY, 0.0f, 0.0f, imgW, imgH, imgW, imgH);
 		} else {
@@ -391,33 +544,101 @@ public final class BookCanvasPanel {
 			SlateTheme.drawCenteredText(graphics, font, "No Media", imgX + imgW / 2, imgY + imgH / 2 - 4, SlateTheme.TEXT_MUTED);
 		}
 
-		// Clip player controls overlay
-		if ("clip".equals(widget.typeId) || (entry != null && entry.kind == EntryKind.CLIP)) {
-			int ctrlY = imgY + imgH - 13;
-			graphics.fill(imgX, ctrlY, imgX + imgW, imgY + imgH, 0xAA000000);
-			this.clipPlayRect = new Rect(imgX + 2, ctrlY + 1, 14, 11);
-			graphics.fill(this.clipPlayRect.x(), this.clipPlayRect.y(),
-					this.clipPlayRect.right(), this.clipPlayRect.bottom(), SlateTheme.ACCENT_CYAN);
-			graphics.text(font, player.isPlaying() ? "||" : ">", this.clipPlayRect.x() + 4, this.clipPlayRect.y() + 2, 0xFF0F172A, false);
-
-			int barX = this.clipPlayRect.right() + 4;
-			int barW = Math.max(12, imgX + imgW - barX - 4);
-			this.clipScrubRect = new Rect(barX, ctrlY + 4, barW, 5);
-			graphics.fill(barX, ctrlY + 5, barX + barW, ctrlY + 8, 0x55FFFFFF);
-			double frac = player.totalDurationMs() > 0
-					? (double) player.playheadMs() / player.totalDurationMs()
-					: 0.0;
-			int fillW = Math.max(0, Math.min(barW, (int) Math.round(barW * frac)));
-			graphics.fill(barX, ctrlY + 5, barX + fillW, ctrlY + 8, SlateTheme.ACCENT_CYAN);
-		} else {
-			this.clipPlayRect = new Rect(0, 0, 0, 0);
-			this.clipScrubRect = new Rect(0, 0, 0, 0);
+		// Clip filmstrip sprocket edges + player controls overlay
+		boolean isClip = "clip".equals(widget.typeId) || (entry != null && entry.kind == EntryKind.CLIP);
+		if (isClip) {
+			drawClipFilmstripOverlay(graphics, font, imgX, imgY, imgW, imgH, box, widget.rotationDeg, player, mediaKey);
 		}
 
-		if ("polaroid".equals(frame) && entry != null && box.height() > 28) {
-			String cap = SlateTheme.ellipsize(font, entry.biome.replace("minecraft:", ""), box.width() - 10);
-			SlateTheme.drawPaperText(graphics, font, cap, box.x() + 5, box.bottom() - 10, paper.textMuted(), paper);
+		// Tactile frame embellishments drawn over the matte
+		if ("polaroid".equals(frame)) {
+			int tapeW = Math.min(30, box.width() / 3);
+			drawWashiTape(graphics, box.x() + box.width() / 2 - tapeW / 2, box.y() - 3, tapeW, 6, 0xCCF59E0B);
+			if (entry != null && box.height() > 28) {
+				String cap = SlateTheme.ellipsize(font, entry.biome.replace("minecraft:", ""), box.width() - 10);
+				SlateTheme.drawPaperText(graphics, font, cap, box.x() + 5, box.bottom() - 10, paper.textMuted(), paper);
+			}
+		} else if ("tape".equals(frame)) {
+			int cornerW = Math.min(20, Math.max(10, box.width() / 5));
+			drawWashiTape(graphics, box.x() - 2, box.y() - 2, cornerW, 5, 0xCC38BDF8);
+			drawWashiTape(graphics, box.right() - cornerW + 2, box.bottom() - 3, cornerW, 5, 0xCC38BDF8);
+		} else if ("corners".equals(frame)) {
+			int cornerColor = paper.isLight() ? 0xFF3E2723 : 0xFFD4AF37;
+			drawPhotoCornerMount(graphics, imgX - 1, imgY - 1, true, true, cornerColor);
+			drawPhotoCornerMount(graphics, imgX + imgW + 1, imgY - 1, false, true, cornerColor);
+			drawPhotoCornerMount(graphics, imgX - 1, imgY + imgH + 1, true, false, cornerColor);
+			drawPhotoCornerMount(graphics, imgX + imgW + 1, imgY + imgH + 1, false, false, cornerColor);
 		}
+	}
+
+	private static void drawWashiTape(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int argb) {
+		graphics.fill(x + 1, y + 1, x + w + 1, y + h + 1, 0x22000000);
+		graphics.fill(x, y, x + w, y + h, argb);
+		graphics.fill(x + 1, y + 1, x + w - 1, y + 2, 0x38FFFFFF);
+	}
+
+	private static void drawPhotoCornerMount(
+			GuiGraphicsExtractor graphics, int cx, int cy, boolean left, boolean top, int color) {
+		int arm = 7;
+		int thick = 2;
+		int hx0 = left ? cx : cx - arm;
+		int hx1 = left ? cx + arm : cx;
+		int hy0 = top ? cy : cy - thick;
+		int hy1 = top ? cy + thick : cy;
+		graphics.fill(hx0, hy0, hx1, hy1, color);
+
+		int vx0 = left ? cx : cx - thick;
+		int vx1 = left ? cx + thick : cx;
+		int vy0 = top ? cy : cy - arm;
+		int vy1 = top ? cy + arm : cy;
+		graphics.fill(vx0, vy0, vx1, vy1, color);
+	}
+
+	private void drawClipFilmstripOverlay(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			int imgX,
+			int imgY,
+			int imgW,
+			int imgH,
+			Rect box,
+			float rotationDeg,
+			SbClipTexturePlayer player,
+			String mediaKey) {
+		int ctrlY = imgY + imgH - 14;
+		graphics.fill(imgX, ctrlY, imgX + imgW, imgY + imgH, 0xC2090D16);
+		// 35mm filmstrip sprocket holes along top edge of control strip
+		for (int sx = imgX + 3; sx < imgX + imgW - 3; sx += 7) {
+			graphics.fill(sx, ctrlY + 1, sx + 3, ctrlY + 2, 0x66CBD5E1);
+		}
+
+		Rect playRect = new Rect(imgX + 2, ctrlY + 3, 14, 10);
+		graphics.fill(playRect.x(), playRect.y(), playRect.right(), playRect.bottom(), SlateTheme.ACCENT_CYAN);
+		graphics.text(font, player.isPlaying(mediaKey) ? "||" : ">",
+				playRect.x() + 4, playRect.y() + 1, 0xFF0F172A, false);
+
+		long totalDur = player.totalDurationMs(mediaKey);
+		long head = player.playheadMs(mediaKey);
+		String timeLabel = formatClipTime(totalDur > 0 && player.isPlaying(mediaKey) ? head : totalDur);
+		int timeW = font.width(timeLabel) + 4;
+		graphics.text(font, timeLabel, imgX + imgW - timeW + 1, ctrlY + 4, 0xFFE2E8F0, false);
+
+		int barX = playRect.right() + 4;
+		int barW = Math.max(10, imgX + imgW - barX - timeW - 4);
+		Rect scrubRect = new Rect(barX, ctrlY + 5, barW, 5);
+		graphics.fill(barX, ctrlY + 6, barX + barW, ctrlY + 9, 0x55FFFFFF);
+		double frac = totalDur > 0 ? (double) head / totalDur : 0.0;
+		int fillW = Math.max(0, Math.min(barW, (int) Math.round(barW * frac)));
+		graphics.fill(barX, ctrlY + 6, barX + fillW, ctrlY + 9, SlateTheme.ACCENT_CYAN);
+
+		if (!mediaKey.isEmpty()) {
+			this.clipControlHits.add(new ClipControlHit(playRect, scrubRect, box, rotationDeg, mediaKey));
+		}
+	}
+
+	private static String formatClipTime(long durationMs) {
+		long totalSec = Math.max(0L, durationMs / 1000L);
+		return (totalSec / 60L) + ":" + String.format("%02d", totalSec % 60L);
 	}
 
 	private void renderItemChipWidget(
@@ -429,6 +650,10 @@ public final class BookCanvasPanel {
 			int mouseX,
 			int mouseY) {
 		SlateTheme.drawCard(graphics, box.x(), box.y(), box.width(), box.height(), paper.cardBg(), paper.borderColor());
+		// Museum-tag accent stripe + punched eyelet
+		graphics.fill(box.x() + 1, box.y() + 1, box.x() + 3, box.bottom() - 1, SlateTheme.ACCENT_CYAN);
+		graphics.outline(box.right() - 6, box.y() + 3, 3, 3, paper.borderColor());
+
 		String itemId = widget.properties.getOrDefault("itemId", "minecraft:netherite_sword");
 		Item item = BuiltInRegistries.ITEM.getValue(Identifier.tryParse(itemId));
 		if (item == Items.AIR) {
@@ -436,21 +661,22 @@ public final class BookCanvasPanel {
 		}
 		ItemStack iconStack = new ItemStack(item);
 		graphics.pose().pushMatrix();
-		graphics.pose().translate(box.x() + 2, box.y() + 2);
+		graphics.pose().translate(box.x() + 4, box.y() + 2);
 		float s = Math.max(0.5f, Math.min(1.0f, (box.height() - 4) / 16.0f));
 		graphics.pose().scale(s, s);
 		graphics.item(iconStack, 0, 0);
 		graphics.pose().popMatrix();
 
 		String label = widget.properties.getOrDefault("itemName", iconStack.getHoverName().getString());
-		int textX = box.x() + Math.round(16 * s) + 5;
+		int textX = box.x() + Math.round(16 * s) + 7;
 		SlateTheme.drawPaperText(
 				graphics, font,
-				SlateTheme.ellipsize(font, label, Math.max(12, box.right() - textX - 4)),
+				SlateTheme.ellipsize(font, label, Math.max(12, box.right() - textX - 9)),
 				textX, box.y() + Math.max(2, (box.height() - font.lineHeight) / 2),
 				paper.textPrimary(), paper);
 
-		if (box.contains(mouseX, mouseY) && !this.editMode) {
+		if (!this.editMode
+				&& WidgetHandleRenderer.hitTest(box, widget.rotationDeg, mouseX, mouseY, false) != HandleHit.NONE) {
 			String rawLines = widget.properties.getOrDefault("tooltipLines", label);
 			List<Component> tip = new ArrayList<>();
 			for (String line : rawLines.split("\n")) {
@@ -472,48 +698,85 @@ public final class BookCanvasPanel {
 			PaperStyle paper) {
 		boolean collapsed = "true".equalsIgnoreCase(widget.properties.get("collapsed"));
 		String kind = widget.properties.getOrDefault("kind", "book");
-		int bg = "sign".equals(kind) ? paper.pipSignBg() : paper.pipBookBg();
-		int accent = paper.isLight() ? 0xFF92400E : 0xFFFBBF24;
+		boolean isSign = "sign".equals(kind);
+		int bg = isSign ? paper.pipSignBg() : paper.pipBookBg();
+		int accent = isSign ? (paper.isLight() ? 0xFF78350F : 0xFFD97706) : (paper.isLight() ? 0xFF92400E : 0xFFFBBF24);
 		int drawH = collapsed ? 16 : box.height();
 
 		SlateTheme.drawCard(graphics, box.x(), box.y(), box.width(), drawH, bg, accent);
-		String title = ("sign".equals(kind) ? "🪧 " : "📖 ") + widget.properties.getOrDefault("title", "Note");
+
+		if (isSign) {
+			// Minecraft wooden sign plank grain & corner iron nails
+			for (int gy = box.y() + 4; gy < box.y() + drawH - 3; gy += 6) {
+				graphics.fill(box.x() + 2, gy, box.right() - 2, gy + 1, 0x14000000);
+			}
+			int nail = 0xFF475569;
+			graphics.fill(box.x() + 2, box.y() + 2, box.x() + 4, box.y() + 4, nail);
+			graphics.fill(box.right() - 4, box.y() + 2, box.right() - 2, box.y() + 4, nail);
+			if (!collapsed && drawH > 20) {
+				graphics.fill(box.x() + 2, box.y() + drawH - 4, box.x() + 4, box.y() + drawH - 2, nail);
+				graphics.fill(box.right() - 4, box.y() + drawH - 4, box.right() - 2, box.y() + drawH - 2, nail);
+			}
+		} else {
+			// Stitched book note underline + bottom-right dog-ear corner
+			graphics.fill(box.x() + 4, box.y() + 14, box.right() - 4, box.y() + 15, SlateTheme.withAlpha(accent, 0x55));
+			if (!collapsed && drawH > 22) {
+				graphics.fill(box.right() - 6, box.y() + drawH - 6, box.right() - 1, box.y() + drawH - 1,
+						SlateTheme.withAlpha(accent, 0x44));
+			}
+		}
+
+		String title = (isSign ? "🪧 " : "📖 ") + widget.properties.getOrDefault("title", "Note");
 		String btn = collapsed ? "[+]" : "[-]";
 		int btnW = font.width(btn);
 		SlateTheme.drawPaperText(graphics, font,
-				SlateTheme.ellipsize(font, title, Math.max(16, box.width() - btnW - 10)),
-				box.x() + 4, box.y() + 4, accent, paper);
-		SlateTheme.drawPaperText(graphics, font, btn, box.right() - btnW - 4, box.y() + 4, paper.textPrimary(), paper);
+				SlateTheme.ellipsize(font, title, Math.max(16, box.width() - btnW - 14)),
+				box.x() + 6, box.y() + 4, accent, paper);
+		SlateTheme.drawPaperText(graphics, font, btn, box.right() - btnW - 6, box.y() + 4, paper.textPrimary(), paper);
 
 		if (!collapsed && drawH > 24) {
 			String body = widget.properties.getOrDefault("text", "");
-			List<FormattedCharSequence> lines = font.split(Component.literal(body), Math.max(20, box.width() - 8));
-			int textY = box.y() + 16;
+			List<FormattedCharSequence> lines = font.split(Component.literal(body), Math.max(20, box.width() - 12));
+			int textY = box.y() + 17;
 			boolean shadow = !paper.isLight();
 			for (FormattedCharSequence line : lines) {
-				if (textY + font.lineHeight > box.y() + drawH - 2) {
+				if (textY + font.lineHeight > box.y() + drawH - 3) {
 					break;
 				}
-				graphics.text(font, line, box.x() + 4, textY, paper.textPrimary(), shadow);
+				graphics.text(font, line, box.x() + 6, textY, paper.textPrimary(), shadow);
 				textY += font.lineHeight + 1;
 			}
 		}
 	}
 
 	private void renderStickerWidget(GuiGraphicsExtractor graphics, Font font, Rect box, CanvasWidget widget) {
-		SlateTheme.drawCard(graphics, box.x(), box.y(), box.width(), box.height(), SlateTheme.ACCENT_FILL, SlateTheme.ACCENT_CYAN);
+		int stampBg = 0xE67C2D12;
+		int stampBorder = 0xFFF59E0B;
+		SlateTheme.drawCard(graphics, box.x(), box.y(), box.width(), box.height(), stampBg, stampBorder);
+		if (box.width() > 8 && box.height() > 8) {
+			graphics.outline(box.x() + 2, box.y() + 2, box.width() - 4, box.height() - 4, 0x88FDE68A);
+		}
 		String text = widget.properties.getOrDefault("text", "★ GG!");
-		SlateTheme.drawCenteredText(graphics, font,
-				SlateTheme.ellipsize(font, text, box.width() - 6),
-				box.x() + box.width() / 2, box.y() + (box.height() - font.lineHeight) / 2, SlateTheme.ACCENT_CYAN);
+		graphics.text(font,
+				SlateTheme.ellipsize(font, text, box.width() - 10),
+				box.x() + (box.width() - font.width(SlateTheme.ellipsize(font, text, box.width() - 10))) / 2,
+				box.y() + (box.height() - font.lineHeight) / 2,
+				0xFFFEF3C7, true);
 	}
 
 	private void renderTextWidget(GuiGraphicsExtractor graphics, Font font, Rect box, CanvasWidget widget, PaperStyle paper) {
 		SlateTheme.drawCard(graphics, box.x(), box.y(), box.width(), box.height(), paper.cardBg(), paper.borderColor());
 		String text = widget.properties.getOrDefault("text", "Note");
-		SlateTheme.drawPaperText(graphics, font,
-				SlateTheme.ellipsize(font, text, box.width() - 8),
-				box.x() + 4, box.y() + 4, paper.textPrimary(), paper);
+		List<FormattedCharSequence> lines = font.split(Component.literal(text), Math.max(16, box.width() - 8));
+		int textY = box.y() + 4;
+		boolean shadow = !paper.isLight();
+		for (FormattedCharSequence line : lines) {
+			if (textY + font.lineHeight > box.bottom() - 2) {
+				break;
+			}
+			graphics.text(font, line, box.x() + 4, textY, paper.textPrimary(), shadow);
+			textY += font.lineHeight + 1;
+		}
 	}
 
 	public boolean mouseClicked(
@@ -523,64 +786,156 @@ public final class BookCanvasPanel {
 			DraftCLayout layout,
 			AlbumSessionController controller,
 			SbClipTexturePlayer player,
+			PageMusicPlayer musicPlayer,
+			PageFlipAnimator flipAnimator,
+			InlineTextEditor inlineEditor,
 			ContextMenuOverlay contextMenu,
 			Font font,
 			int screenW,
 			int screenH) {
-		if (button == InputConstants.MOUSE_BUTTON_LEFT) {
-			if (this.musicPillRect.contains(mouseX, mouseY)) {
+		// Music pill: left-click cycles & plays; right-click toggles play/stop
+		if (this.musicPillRect.contains(mouseX, mouseY)) {
+			if (button == InputConstants.MOUSE_BUTTON_LEFT) {
 				String cur = controller.selectedEntry().map(e -> e.musicTrackId).orElse("");
 				int nextIdx = (VANILLA_TRACKS.indexOf(cur) + 1) % VANILLA_TRACKS.size();
-				controller.setSelectedMusicTrack(VANILLA_TRACKS.get(nextIdx));
+				String nextTrack = VANILLA_TRACKS.get(nextIdx);
+				controller.setSelectedMusicTrack(nextTrack);
+				if (musicPlayer != null) {
+					if (nextTrack.isEmpty()) {
+						musicPlayer.stop();
+					} else {
+						musicPlayer.playTrack(nextTrack);
+					}
+				}
+				return true;
+			}
+			if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
+				String cur = controller.selectedEntry().map(e -> e.musicTrackId).orElse("");
+				if (musicPlayer != null && !cur.isEmpty()) {
+					musicPlayer.toggleTrack(cur);
+				}
+				return true;
+			}
+		}
+
+		// Story index tabs at top of book: left-click filters, right-click renames
+		for (BookmarkHit hit : this.storyBookmarkHits) {
+			if (hit.rect().contains(mouseX, mouseY)) {
+				if (button == InputConstants.MOUSE_BUTTON_RIGHT && inlineEditor != null) {
+					String currentTitle = controller.stories().stream()
+							.filter(s -> Objects.equals(s.id, hit.storyId()))
+							.map(s -> s.title)
+							.findFirst()
+							.orElse("");
+					inlineEditor.open(
+							Component.translatable("melt_tape.editor.rename_story"),
+							currentTitle,
+							48,
+							nextTitle -> controller.renameStory(hit.storyId(), nextTitle));
+					return true;
+				}
+				if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+					controller.setActiveStoryFilterId(hit.storyId());
+					JournalSounds.playClick();
+					return true;
+				}
+			}
+		}
+
+		if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+			if (this.newStoryTabRect.contains(mouseX, mouseY)) {
+				String defaultName = "Story " + (controller.stories().size() + 1);
+				if (inlineEditor != null) {
+					inlineEditor.open(
+							Component.translatable("melt_tape.editor.new_story"),
+							defaultName,
+							48,
+							name -> {
+								if (!name.isBlank()) {
+									controller.createStory(name);
+									JournalSounds.playPlaceWidget();
+								}
+							});
+				} else {
+					controller.createStory(defaultName);
+				}
 				return true;
 			}
 			if (this.favBtnRect.contains(mouseX, mouseY)) {
 				controller.toggleSelectedFavorite();
+				JournalSounds.playClick();
 				return true;
 			}
 			if (this.editBtnRect.contains(mouseX, mouseY)) {
 				this.editMode = !this.editMode;
 				controller.setActiveTool(AlbumSessionController.Tool.SELECT);
+				JournalSounds.playClick();
 				return true;
 			}
 			if (this.editMode) {
 				if (this.toolSelRect.contains(mouseX, mouseY)) {
 					controller.setActiveTool(AlbumSessionController.Tool.SELECT);
+					JournalSounds.playClick();
 					return true;
 				}
 				if (this.toolArrowRect.contains(mouseX, mouseY)) {
 					controller.setActiveTool(AlbumSessionController.Tool.ARROW);
+					JournalSounds.playClick();
 					return true;
 				}
 				if (this.toolUndoRect.contains(mouseX, mouseY)) {
-					controller.undo();
+					if (controller.undo()) {
+						JournalSounds.playClick();
+					}
 					return true;
 				}
+				if (this.entryTitleRect.contains(mouseX, mouseY) && inlineEditor != null) {
+					ScrapbookEntryMetadata entry = controller.selectedEntry().orElse(null);
+					if (entry != null) {
+						inlineEditor.open(
+								Component.translatable("melt_tape.editor.rename_entry"),
+								entry.title,
+								80,
+								controller::renameSelectedEntry);
+						return true;
+					}
+				}
 			}
-			if (this.prevSpreadRect.contains(mouseX, mouseY)) {
+			if (this.prevCurlRect.contains(mouseX, mouseY)) {
+				int before = controller.spreadIndex();
 				controller.prevSpread();
+				if (controller.spreadIndex() != before && flipAnimator != null) {
+					flipAnimator.trigger(-1);
+				}
 				return true;
 			}
-			if (this.nextSpreadRect.contains(mouseX, mouseY)) {
-				controller.nextSpread();
-				return true;
-			}
-			if (this.addSpreadRect.contains(mouseX, mouseY)) {
-				controller.addSpread();
+			if (this.nextCurlRect.contains(mouseX, mouseY)) {
+				if (controller.spreadIndex() + 1 < controller.activeBook().spreadCount()) {
+					controller.nextSpread();
+				} else {
+					controller.addSpread();
+				}
+				if (flipAnimator != null) {
+					flipAnimator.trigger(1);
+				}
 				return true;
 			}
 		}
 
-		// Playback buttons inside clip widget when not editing
+		// Playback buttons inside clip widgets when not editing
 		if (!this.editMode && button == InputConstants.MOUSE_BUTTON_LEFT) {
-			if (this.clipPlayRect.contains(mouseX, mouseY)) {
-				player.togglePlay();
-				return true;
-			}
-			if (this.clipScrubRect.contains(mouseX, mouseY)) {
-				double frac = (mouseX - this.clipScrubRect.x()) / Math.max(1, this.clipScrubRect.width());
-				player.seekFraction(frac);
-				return true;
+			for (int i = this.clipControlHits.size() - 1; i >= 0; i--) {
+				ClipControlHit hit = this.clipControlHits.get(i);
+				double[] local = toUnrotatedPoint(hit.widgetBox(), hit.rotationDeg(), mouseX, mouseY);
+				if (hit.playRect().contains(local[0], local[1])) {
+					player.togglePlay(hit.mediaKey());
+					return true;
+				}
+				if (hit.scrubRect().contains(local[0], local[1])) {
+					double frac = (local[0] - hit.scrubRect().x()) / Math.max(1, hit.scrubRect().width());
+					player.seekFraction(hit.mediaKey(), frac);
+					return true;
+				}
 			}
 		}
 
@@ -611,19 +966,16 @@ public final class BookCanvasPanel {
 			return true;
 		}
 
-		// Hit test widgets top-to-bottom
+		// Hit test widgets top-to-bottom using rotation-aware hit testing
 		for (int i = page.widgets.size() - 1; i >= 0; i--) {
 			CanvasWidget widget = page.widgets.get(i);
 			Rect box = widgetScreenRect(pageRect, widget);
 			boolean selected = Objects.equals(widget.id, controller.selectedWidgetId());
-			HandleHit hit = WidgetHandleRenderer.hitTest(box, mouseX, mouseY, this.editMode && selected);
-			if (hit == HandleHit.NONE && this.editMode) {
-				hit = box.contains(mouseX, mouseY) ? HandleHit.BODY : HandleHit.NONE;
-			}
+			HandleHit hit = WidgetHandleRenderer.hitTest(box, widget.rotationDeg, mouseX, mouseY, this.editMode && selected);
 			if (hit != HandleHit.NONE) {
 				if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
 					openWidgetContextMenu(pageIndex, widget, (int) mouseX, (int) mouseY,
-							controller, contextMenu, font, screenW, screenH);
+							controller, inlineEditor, contextMenu, font, screenW, screenH);
 					return true;
 				}
 				if ("pip_note".equals(widget.typeId) && !this.editMode) {
@@ -649,7 +1001,7 @@ public final class BookCanvasPanel {
 		// Right click on empty page opens page context menu
 		if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
 			openPageContextMenu(pageIndex, pageRect, (int) mouseX, (int) mouseY,
-					controller, contextMenu, font, screenW, screenH);
+					controller, inlineEditor, contextMenu, font, screenW, screenH);
 			return true;
 		}
 
@@ -679,9 +1031,10 @@ public final class BookCanvasPanel {
 			case BODY -> controller.moveWidget(
 					this.activeDragPage, this.activeDragWidgetId,
 					this.origWidgetX + dxNorm, this.origWidgetY + dyNorm);
-			case RESIZE_BR, RESIZE_TR, RESIZE_BL, RESIZE_TL -> controller.resizeWidget(
-					this.activeDragPage, this.activeDragWidgetId,
-					this.origWidgetW + dxNorm, this.origWidgetH + dyNorm);
+			case RESIZE_TL -> applyCornerResize(controller, dxNorm, dyNorm, true, true);
+			case RESIZE_TR -> applyCornerResize(controller, dxNorm, dyNorm, false, true);
+			case RESIZE_BL -> applyCornerResize(controller, dxNorm, dyNorm, true, false);
+			case RESIZE_BR -> applyCornerResize(controller, dxNorm, dyNorm, false, false);
 			case ROTATE -> {
 				int cx = BookLayoutCalculator.pageToScreenX(pageRect, this.origWidgetX + this.origWidgetW / 2.0);
 				int cy = BookLayoutCalculator.pageToScreenY(pageRect, this.origWidgetY + this.origWidgetH / 2.0);
@@ -692,6 +1045,20 @@ public final class BookCanvasPanel {
 			}
 		}
 		return true;
+	}
+
+	private void applyCornerResize(
+			AlbumSessionController controller,
+			double dxNorm,
+			double dyNorm,
+			boolean dragLeft,
+			boolean dragTop) {
+		NormalizedBounds bounds = AlbumSessionController.calculateCornerResize(
+				this.origWidgetX, this.origWidgetY, this.origWidgetW, this.origWidgetH,
+				dxNorm, dyNorm, dragLeft, dragTop);
+		controller.resizeWidgetBounds(
+				this.activeDragPage, this.activeDragWidgetId,
+				bounds.x(), bounds.y(), bounds.width(), bounds.height());
 	}
 
 	public boolean mouseReleased(AlbumSessionController controller) {
@@ -726,6 +1093,7 @@ public final class BookCanvasPanel {
 			int x,
 			int y,
 			AlbumSessionController controller,
+			InlineTextEditor inlineEditor,
 			ContextMenuOverlay contextMenu,
 			Font font,
 			int screenW,
@@ -741,6 +1109,23 @@ public final class BookCanvasPanel {
 				controller.setWidgetFrame(pageIndex, widget.id, next);
 			}));
 		}
+		if (("text".equals(widget.typeId) || "sticker".equals(widget.typeId) || "pip_note".equals(widget.typeId))
+				&& inlineEditor != null) {
+			items.add(MenuItem.item(Component.translatable("melt_tape.menu.edit_text"), () ->
+					inlineEditor.open(
+							Component.translatable("melt_tape.editor.edit_text"),
+							widget.properties.getOrDefault("text", ""),
+							240,
+							nextText -> controller.updateWidgetText(pageIndex, widget.id, nextText))));
+		}
+		if ("pip_note".equals(widget.typeId) && inlineEditor != null) {
+			items.add(MenuItem.item(Component.translatable("melt_tape.menu.edit_title"), () ->
+					inlineEditor.open(
+							Component.translatable("melt_tape.editor.edit_title"),
+							widget.properties.getOrDefault("title", "Note"),
+							64,
+							nextTitle -> controller.updatePipNoteTitle(pageIndex, widget.id, nextTitle))));
+		}
 		items.add(MenuItem.item(Component.translatable("melt_tape.menu.reset_rotation"), () -> {
 			controller.setWidgetRotation(pageIndex, widget.id, 0.0f);
 			controller.commitCurrentGesture();
@@ -751,7 +1136,9 @@ public final class BookCanvasPanel {
 		}
 		if ("clip".equals(widget.typeId)) {
 			items.add(MenuItem.colored(Component.translatable("melt_tape.menu.export_mp4"), SlateTheme.ACCENT_CYAN,
-					() -> exportSelectedClip(controller)));
+					() -> exportSelectedClip(controller, "mp4")));
+			items.add(MenuItem.colored(Component.translatable("melt_tape.menu.export_gif"), SlateTheme.ACCENT_CYAN,
+					() -> exportSelectedClip(controller, "gif")));
 		}
 		items.add(MenuItem.colored(Component.translatable("melt_tape.menu.delete_widget"), SlateTheme.DANGER, () -> {
 			controller.setSelectedWidgetId(widget.id);
@@ -766,6 +1153,7 @@ public final class BookCanvasPanel {
 			int x,
 			int y,
 			AlbumSessionController controller,
+			InlineTextEditor inlineEditor,
 			ContextMenuOverlay contextMenu,
 			Font font,
 			int screenW,
@@ -775,14 +1163,44 @@ public final class BookCanvasPanel {
 
 		List<MenuItem> items = new ArrayList<>();
 		items.add(MenuItem.header(Component.translatable("melt_tape.menu.page_header")));
-		items.add(MenuItem.item(Component.translatable("melt_tape.menu.insert_held_item"),
-				() -> insertHeldItemChip(pageIndex, nx, ny, controller)));
-		items.add(MenuItem.item(Component.translatable("melt_tape.menu.insert_pip_note"),
-				() -> insertBookOrSignPip(pageIndex, nx, ny, controller)));
-		items.add(MenuItem.item(Component.translatable("melt_tape.menu.insert_sticker"),
-				() -> controller.addWidget(pageIndex, new CanvasWidget(
-						controller.nextWidgetId("sticker"), "sticker", nx, ny, 0.28, 0.14, 4.0f, 5, "",
-						Map.of("text", "★ GG!")))));
+		if (inlineEditor != null) {
+			ScrapbookEntryMetadata entry = controller.selectedEntry().orElse(null);
+			if (entry != null) {
+				items.add(MenuItem.item(Component.translatable("melt_tape.menu.rename_entry"), () ->
+						inlineEditor.open(
+								Component.translatable("melt_tape.editor.rename_entry"),
+								entry.title,
+								80,
+								controller::renameSelectedEntry)));
+			}
+			items.add(MenuItem.item(Component.translatable("melt_tape.menu.insert_text_note"), () ->
+					inlineEditor.open(
+							Component.translatable("melt_tape.editor.edit_text"),
+							"",
+							240,
+							text -> {
+								if (!text.isBlank()) {
+									controller.addWidget(pageIndex, new CanvasWidget(
+											controller.nextWidgetId("text"), "text", nx, ny, 0.56, 0.20, 0.0f, 4, "",
+											Map.of("text", text)));
+									JournalSounds.playPlaceWidget();
+								}
+							})));
+		}
+		items.add(MenuItem.item(Component.translatable("melt_tape.menu.insert_held_item"), () -> {
+			insertHeldItemChip(pageIndex, nx, ny, controller);
+			JournalSounds.playPlaceWidget();
+		}));
+		items.add(MenuItem.item(Component.translatable("melt_tape.menu.insert_pip_note"), () -> {
+			insertBookOrSignPip(pageIndex, nx, ny, controller);
+			JournalSounds.playPlaceWidget();
+		}));
+		items.add(MenuItem.item(Component.translatable("melt_tape.menu.insert_sticker"), () -> {
+			controller.addWidget(pageIndex, new CanvasWidget(
+					controller.nextWidgetId("sticker"), "sticker", nx, ny, 0.28, 0.14, 4.0f, 5, "",
+					Map.of("text", "★ GG!")));
+			JournalSounds.playPlaceWidget();
+		}));
 		items.add(MenuItem.item(Component.translatable("melt_tape.menu.next_paper"),
 				() -> controller.setActivePaperStyle(controller.activePaperStyle().next())));
 		items.add(MenuItem.item(Component.translatable("melt_tape.menu.next_cover"),
@@ -821,12 +1239,16 @@ public final class BookCanvasPanel {
 
 	private static void insertBookOrSignPip(int pageIndex, double nx, double ny, AlbumSessionController controller) {
 		Minecraft mc = Minecraft.getInstance();
+		String kind = "book";
 		String title = "Note";
 		String text = "Adventure memory note";
+		boolean foundBook = false;
+
 		if (mc.player != null) {
 			ItemStack held = mc.player.getMainHandItem();
 			WrittenBookContent bookContent = held.get(DataComponents.WRITTEN_BOOK_CONTENT);
 			if (bookContent != null) {
+				foundBook = true;
 				title = held.getHoverName().getString();
 				List<Component> pages = bookContent.getPages(false);
 				if (!pages.isEmpty()) {
@@ -834,38 +1256,96 @@ public final class BookCanvasPanel {
 				}
 			}
 		}
+
+		if (!foundBook && mc.level != null && mc.hitResult instanceof BlockHitResult blockHit
+				&& mc.level.getBlockEntity(blockHit.getBlockPos()) instanceof SignBlockEntity sign) {
+			kind = "sign";
+			SignTextSlot slot = mc.player != null ? sign.getSlotPlayerIsFacing(mc.player) : SignTextSlot.FRONT;
+			String signBody = extractSignMessages(sign.getText(slot));
+			if (signBody.isEmpty()) {
+				SignTextSlot fallback = slot == SignTextSlot.FRONT ? SignTextSlot.BACK : SignTextSlot.FRONT;
+				signBody = extractSignMessages(sign.getText(fallback));
+			}
+			var pos = blockHit.getBlockPos();
+			title = "Sign (" + pos.getX() + ", " + pos.getY() + ", " + pos.getZ() + ")";
+			if (!signBody.isEmpty()) {
+				text = signBody;
+			}
+		}
+
 		controller.addWidget(pageIndex, new CanvasWidget(
 				controller.nextWidgetId("pip"), "pip_note", nx, ny, 0.72, 0.30, 0.0f, 4, "",
-				Map.of("kind", "book", "collapsed", "false", "title", title, "text", text)));
+				Map.of("kind", kind, "collapsed", "false", "title", title, "text", text)));
 	}
 
-	private static void exportSelectedClip(AlbumSessionController controller) {
+	private static String extractSignMessages(SignText signText) {
+		if (signText == null) {
+			return "";
+		}
+		StringBuilder sb = new StringBuilder();
+		for (Component line : signText.getMessages(false)) {
+			String s = line.getString().trim();
+			if (!s.isEmpty()) {
+				if (!sb.isEmpty()) {
+					sb.append('\n');
+				}
+				sb.append(s);
+			}
+		}
+		return sb.toString();
+	}
+
+	private static void exportSelectedClip(AlbumSessionController controller, String formatId) {
 		ScrapbookEntryMetadata entry = controller.selectedEntry().orElse(null);
 		if (entry == null || entry.kind != EntryKind.CLIP) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
 		for (MediaExporter exporter : MeltTapeClientMod.addonRegistry().exporters()) {
-			if ("mp4".equals(exporter.formatId()) && exporter.isAvailable()) {
-				try {
-					Path dir = controller.library().entryDirectory(entry.id);
-					Path src = dir.resolve(entry.mediaFileName);
-					Path out = dir.resolve(entry.id + "." + exporter.fileExtension());
-					exporter.export(src, out);
-					if (mc.player != null) {
-						mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.export_done", out.getFileName().toString()));
-					}
-				} catch (Exception ex) {
-					if (mc.player != null) {
-						mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.export_failed"));
-					}
+			if (formatId.equals(exporter.formatId()) && exporter.isAvailable()) {
+				Path dir = controller.library().entryDirectory(entry.id);
+				Path src = dir.resolve(entry.mediaFileName);
+				Path out = dir.resolve(entry.id + "." + exporter.fileExtension());
+				if (mc.player != null) {
+					mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.export_started", out.getFileName().toString()));
 				}
+				CompletableFuture.runAsync(() -> {
+					try {
+						exporter.export(src, out);
+						mc.execute(() -> {
+							if (mc.player != null) {
+								mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.export_done", out.getFileName().toString()));
+							}
+						});
+					} catch (Exception ex) {
+						LOGGER.warn("Async export failed for {}", src, ex);
+						mc.execute(() -> {
+							if (mc.player != null) {
+								mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.export_failed"));
+							}
+						});
+					}
+				}, EXPORT_EXECUTOR);
 				return;
 			}
 		}
 		if (mc.player != null) {
 			mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.ffmpeg_missing"));
 		}
+	}
+
+	private static double[] toUnrotatedPoint(Rect box, float rotationDeg, double mouseX, double mouseY) {
+		if (Math.abs(rotationDeg) <= 0.01f) {
+			return new double[] {mouseX, mouseY};
+		}
+		double cx = box.x() + box.width() / 2.0;
+		double cy = box.y() + box.height() / 2.0;
+		double rad = -Math.toRadians(rotationDeg);
+		double cos = Math.cos(rad);
+		double sin = Math.sin(rad);
+		double dx = mouseX - cx;
+		double dy = mouseY - cy;
+		return new double[] {cx + dx * cos - dy * sin, cy + dx * sin + dy * cos};
 	}
 
 	private static Rect widgetScreenRect(Rect pageRect, CanvasWidget widget) {

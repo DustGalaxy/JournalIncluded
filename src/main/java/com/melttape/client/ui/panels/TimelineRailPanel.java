@@ -1,12 +1,13 @@
 package com.melttape.client.ui.panels;
 
+import com.melttape.client.ui.book.PageFlipAnimator;
+import com.melttape.client.ui.media.JournalSounds;
+import com.melttape.client.ui.media.SbClipTexturePlayer;
 import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.core.scrapbook.AlbumSessionController;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.storage.EntryKind;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
-import com.melttape.core.storage.StoryCollection;
-import com.melttape.core.storage.WorldSource;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -17,31 +18,38 @@ import java.util.List;
 import java.util.Objects;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 /**
- * Left persistent vertical dot-and-line timeline of all events, with search,
- * world include/exclude chips, and compact Story compilation filter chips.
+ * Windowless bottom horizontal dot-timeline with a floating 3-card Focus Fan
+ * hovering above the active or hovered memory node.
  */
 public final class TimelineRailPanel {
-	private static final int ROW_HEIGHT = 27;
-	private static final int CHIP_HEIGHT = 13;
+	private static final int MAX_VISIBLE_DOTS = 14;
+	private static final int CENTER_CARD_W = 68;
+	private static final int CENTER_CARD_H = 44;
+	private static final int SIDE_CARD_W = 50;
+	private static final int SIDE_CARD_H = 34;
 	private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd.MM");
-	private static final DateTimeFormatter TIME_FORMAT =
-			DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
 
-	private record ChipHit(Rect rect, String id) {
+	private record NodeHit(Rect rect, String entryId, int index) {
 	}
 
 	private boolean searchFocused = false;
 	private int scrollOffset = 0;
+	private String hoveredEntryId = "";
 
-	private Rect searchBoxRect = new Rect(0, 0, 0, 0);
+	private Rect searchTriggerRect = new Rect(0, 0, 0, 0);
 	private Rect favBtnRect = new Rect(0, 0, 0, 0);
-	private Rect newStoryBtnRect = new Rect(0, 0, 0, 0);
-	private Rect listViewport = new Rect(0, 0, 0, 0);
-	private final List<ChipHit> worldChipHits = new ArrayList<>();
-	private final List<ChipHit> storyChipHits = new ArrayList<>();
+	private Rect scrollLeftRect = new Rect(0, 0, 0, 0);
+	private Rect scrollRightRect = new Rect(0, 0, 0, 0);
+	private Rect trackBounds = new Rect(0, 0, 0, 0);
+	private Rect fanBounds = new Rect(0, 0, 0, 0);
+
+	private final List<NodeHit> nodeHits = new ArrayList<>();
+	private final List<NodeHit> fanCardHits = new ArrayList<>();
 
 	public boolean isSearchFocused() {
 		return this.searchFocused;
@@ -56,251 +64,308 @@ public final class TimelineRailPanel {
 			Font font,
 			Rect rail,
 			AlbumSessionController controller,
+			SbClipTexturePlayer player,
 			int mouseX,
 			int mouseY) {
-		SlateTheme.drawCard(graphics, rail.x(), rail.y(), rail.width(), rail.height(),
-				SlateTheme.HEADER_BG, SlateTheme.BORDER_SUBTLE);
+		this.nodeHits.clear();
+		this.fanCardHits.clear();
+		this.scrollLeftRect = new Rect(0, 0, 0, 0);
+		this.scrollRightRect = new Rect(0, 0, 0, 0);
+		this.fanBounds = new Rect(0, 0, 0, 0);
 
-		int pad = 5;
-		int x = rail.x() + pad;
-		int w = rail.width() - pad * 2;
-		int y = rail.y() + pad;
-
-		// Search box + Favorites toggle
-		int favW = 16;
-		this.searchBoxRect = new Rect(x, y, Math.max(40, w - favW - 3), 15);
-		this.favBtnRect = new Rect(this.searchBoxRect.right() + 3, y, favW, 15);
-		SlateTheme.drawCard(
-				graphics,
-				this.searchBoxRect.x(), this.searchBoxRect.y(),
-				this.searchBoxRect.width(), this.searchBoxRect.height(),
-				SlateTheme.INPUT_BG,
-				this.searchFocused ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
+		// Left inline filter cluster (search icon + underline text + favorite star)
+		int filterX = rail.x();
+		int filterY = rail.y() + 4;
+		int favW = 12;
+		int searchW = Math.min(92, Math.max(52, rail.width() / 5));
+		this.searchTriggerRect = new Rect(filterX, filterY, searchW, 13);
+		this.favBtnRect = new Rect(this.searchTriggerRect.right() + 4, filterY, favW, 13);
 
 		String searchVal = controller.searchText();
-		if (searchVal.isEmpty()) {
-			String placeholder = SlateTheme.ellipsize(
-					font, Component.translatable("melt_tape.screen.timeline.search"), this.searchBoxRect.width() - 8);
-			SlateTheme.drawText(graphics, font, placeholder, this.searchBoxRect.x() + 4, y + 4, SlateTheme.TEXT_MUTED);
+		boolean showInputLine = this.searchFocused || !searchVal.isEmpty();
+		boolean hoverSearch = this.searchTriggerRect.contains(mouseX, mouseY);
+		int iconColor = this.searchFocused ? SlateTheme.ACCENT_CYAN : (hoverSearch ? 0xFFFFFFFF : 0xCCCBD5E1);
+		graphics.outline(filterX + 1, filterY + 2, 6, 6, iconColor);
+		graphics.fill(filterX + 6, filterY + 7, filterX + 8, filterY + 9, iconColor);
+		graphics.fill(filterX + 7, filterY + 8, filterX + 9, filterY + 10, iconColor);
+
+		if (showInputLine) {
+			String shown = SlateTheme.ellipsize(font, searchVal + (this.searchFocused ? "_" : ""), searchW - 13);
+			graphics.text(font, shown, filterX + 12, filterY + 2, 0xFFF8FAFC, true);
+			graphics.fill(filterX + 11, filterY + 12, this.searchTriggerRect.right(), filterY + 13,
+					this.searchFocused ? SlateTheme.ACCENT_CYAN : 0x66FFFFFF);
 		} else {
-			String shown = SlateTheme.ellipsize(
-					font, searchVal + (this.searchFocused ? "_" : ""), this.searchBoxRect.width() - 8);
-			SlateTheme.drawText(graphics, font, shown, this.searchBoxRect.x() + 4, y + 4, SlateTheme.TEXT_PRIMARY);
+			String hint = SlateTheme.ellipsize(
+					font, Component.translatable("melt_tape.screen.timeline.search"), searchW - 13);
+			graphics.text(font, hint, filterX + 12, filterY + 2, hoverSearch ? 0xFFE2E8F0 : 0x99CBD5E1, true);
 		}
 
 		boolean fav = controller.isFavoritesOnly();
-		SlateTheme.drawCard(
-				graphics,
-				this.favBtnRect.x(), this.favBtnRect.y(),
-				this.favBtnRect.width(), this.favBtnRect.height(),
-				fav ? SlateTheme.SURFACE_ACTIVE : SlateTheme.SURFACE_BG,
-				fav ? SlateTheme.WARNING : SlateTheme.BORDER_SUBTLE);
-		SlateTheme.drawCenteredText(
-				graphics, font, "★",
-				this.favBtnRect.x() + this.favBtnRect.width() / 2, y + 4,
-				fav ? SlateTheme.WARNING : SlateTheme.TEXT_MUTED);
-		y += 18;
+		boolean hoverFav = this.favBtnRect.contains(mouseX, mouseY);
+		int starColor = fav ? SlateTheme.WARNING : (hoverFav ? 0xFFFDE68A : 0xAAFFFFFF);
+		graphics.text(font, "★", this.favBtnRect.x() + 2, filterY + 2, starColor, true);
 
-		// World include/exclude chips
-		y = renderWorldChips(graphics, font, x, y, w, controller);
+		// Horizontal timeline track on the right of the filter cluster
+		int trackX0 = this.favBtnRect.right() + 12;
+		int trackX1 = rail.right() - 4;
+		this.trackBounds = new Rect(trackX0, rail.y(), Math.max(40, trackX1 - trackX0), rail.height());
+		int lineY = rail.y() + 8;
 
-		// Compact Story compilation chips (secondary filter strip)
-		y = renderStoryChips(graphics, font, x, y, w, controller, mouseX, mouseY);
-
-		// Primary vertical dot-and-line Timeline of all matching events
-		int listH = Math.max(30, rail.bottom() - 4 - y);
-		this.listViewport = new Rect(x, y, w, listH);
-
-		graphics.enableScissor(
-				this.listViewport.x(), this.listViewport.y(),
-				this.listViewport.right(), this.listViewport.bottom());
-		renderDotTimeline(graphics, font, controller, mouseX, mouseY);
-		graphics.disableScissor();
-	}
-
-	private int renderWorldChips(
-			GuiGraphicsExtractor graphics,
-			Font font,
-			int startX,
-			int startY,
-			int maxW,
-			AlbumSessionController controller) {
-		this.worldChipHits.clear();
-		List<WorldSource> worlds = controller.distinctWorlds();
-		if (worlds.isEmpty()) {
-			return startY;
-		}
-		int cx = startX;
-		int cy = startY;
-		for (WorldSource world : worlds) {
-			boolean excluded = controller.isWorldExcluded(world.worldId());
-			String prefix = excluded ? "✕ " : "✓ ";
-			String label = SlateTheme.ellipsize(font, prefix + world.displayName(), Math.min(maxW, 82));
-			int chipW = Math.min(maxW, font.width(label) + 8);
-			if (cx + chipW > startX + maxW && cx > startX) {
-				cx = startX;
-				cy += CHIP_HEIGHT + 2;
-			}
-			Rect chipRect = new Rect(cx, cy, chipW, CHIP_HEIGHT);
-			this.worldChipHits.add(new ChipHit(chipRect, world.worldId()));
-			SlateTheme.drawCard(
-					graphics, cx, cy, chipW, CHIP_HEIGHT,
-					excluded ? SlateTheme.INPUT_BG : SlateTheme.SURFACE_BG,
-					excluded ? SlateTheme.BORDER_SUBTLE : SlateTheme.ACCENT_CYAN);
-			SlateTheme.drawText(
-					graphics, font, label, cx + 4, cy + 3,
-					excluded ? SlateTheme.TEXT_MUTED : SlateTheme.TEXT_PRIMARY);
-			cx += chipW + 3;
-		}
-		return cy + CHIP_HEIGHT + 3;
-	}
-
-	private int renderStoryChips(
-			GuiGraphicsExtractor graphics,
-			Font font,
-			int startX,
-			int startY,
-			int maxW,
-			AlbumSessionController controller,
-			int mouseX,
-			int mouseY) {
-		this.storyChipHits.clear();
-		List<StoryCollection> stories = controller.stories();
-		int cx = startX;
-		int cy = startY;
-
-		for (StoryCollection story : stories) {
-			boolean active = Objects.equals(controller.activeStoryFilterId(), story.id);
-			int accent = story.accentHex | 0xFF000000;
-			String label = SlateTheme.ellipsize(font, story.title, Math.min(maxW - 18, 66));
-			int chipW = Math.min(maxW - 16, font.width(label) + 10);
-			if (cx + chipW > startX + maxW - 16 && cx > startX) {
-				cx = startX;
-				cy += CHIP_HEIGHT + 2;
-			}
-			Rect chipRect = new Rect(cx, cy, chipW, CHIP_HEIGHT);
-			this.storyChipHits.add(new ChipHit(chipRect, story.id));
-			SlateTheme.drawCard(
-					graphics, cx, cy, chipW, CHIP_HEIGHT,
-					active ? SlateTheme.SURFACE_ACTIVE : SlateTheme.INPUT_BG,
-					active ? accent : SlateTheme.BORDER_SUBTLE);
-			graphics.fill(cx + 1, cy + 1, cx + 3, cy + CHIP_HEIGHT - 1, accent);
-			SlateTheme.drawText(
-					graphics, font, label, cx + 5, cy + 3,
-					active ? SlateTheme.TEXT_PRIMARY : SlateTheme.TEXT_SECONDARY);
-			cx += chipW + 3;
-		}
-
-		// Tiny '+' button to pin a new Story compilation from the active event
-		if (cx + 14 > startX + maxW && cx > startX) {
-			cx = startX;
-			cy += CHIP_HEIGHT + 2;
-		}
-		this.newStoryBtnRect = new Rect(cx, cy, 14, CHIP_HEIGHT);
-		boolean hoverNew = this.newStoryBtnRect.contains(mouseX, mouseY);
-		SlateTheme.drawCard(
-				graphics, cx, cy, 14, CHIP_HEIGHT,
-				hoverNew ? SlateTheme.ACCENT_FILL_HOVER : SlateTheme.INPUT_BG,
-				SlateTheme.BORDER_SUBTLE);
-		SlateTheme.drawCenteredText(graphics, font, "+", cx + 7, cy + 3, SlateTheme.ACCENT_CYAN);
-
-		return cy + CHIP_HEIGHT + 4;
-	}
-
-	private void renderDotTimeline(
-			GuiGraphicsExtractor graphics,
-			Font font,
-			AlbumSessionController controller,
-			int mouseX,
-			int mouseY) {
 		List<ScrapbookEntryMetadata> entries = controller.filteredEntries();
 		if (entries.isEmpty()) {
+			graphics.fill(trackX0, lineY, trackX1, lineY + 1, 0x44FFFFFF);
 			String empty = SlateTheme.ellipsize(
-					font, Component.translatable("melt_tape.screen.timeline.empty"), this.listViewport.width() - 8);
-			SlateTheme.drawCenteredText(
-					graphics, font, empty,
-					this.listViewport.x() + this.listViewport.width() / 2,
-					this.listViewport.y() + 18,
-					SlateTheme.TEXT_MUTED);
+					font, Component.translatable("melt_tape.screen.timeline.empty"), Math.max(40, this.trackBounds.width() - 8));
+			graphics.text(
+					font, empty,
+					trackX0 + Math.max(4, (this.trackBounds.width() - font.width(empty)) / 2),
+					lineY - 11, 0xCCF1F5F9, true);
+			this.hoveredEntryId = "";
 			return;
 		}
 
-		int visibleRows = Math.max(1, this.listViewport.height() / ROW_HEIGHT);
-		int maxScroll = Math.max(0, entries.size() - visibleRows);
+		int visibleCount = Math.min(entries.size(), MAX_VISIBLE_DOTS);
+		int maxScroll = Math.max(0, entries.size() - visibleCount);
 		this.scrollOffset = Math.max(0, Math.min(this.scrollOffset, maxScroll));
 
-		// Continuous vertical timeline axis line
-		int axisX = this.listViewport.x() + 9;
-		graphics.fill(axisX, this.listViewport.y() + 6, axisX + 2, this.listViewport.bottom() - 6, SlateTheme.BORDER_HOVER);
+		boolean showScrollArrows = entries.size() > visibleCount;
+		int arrowSpace = showScrollArrows ? 14 : 0;
+		int nodesAreaX0 = trackX0 + arrowSpace + 8;
+		int nodesAreaX1 = trackX1 - arrowSpace - 8;
+		int nodesAreaW = Math.max(32, nodesAreaX1 - nodesAreaX0);
+
+		if (showScrollArrows) {
+			this.scrollLeftRect = new Rect(trackX0, lineY - 5, 12, 11);
+			this.scrollRightRect = new Rect(trackX1 - 12, lineY - 5, 12, 11);
+			graphics.text(font, "◀", this.scrollLeftRect.x() + 2, this.scrollLeftRect.y() + 1,
+					this.scrollOffset > 0 ? 0xFFE2E8F0 : 0x4494A3B8, true);
+			graphics.text(font, "▶", this.scrollRightRect.x() + 2, this.scrollRightRect.y() + 1,
+					this.scrollOffset < maxScroll ? 0xFFE2E8F0 : 0x4494A3B8, true);
+		}
+
+		// Graceful spacing: center compactly when few entries, spread across full width when many
+		int spanW = visibleCount <= 1 ? 0 : Math.min(nodesAreaW, (visibleCount - 1) * 56);
+		int startX = nodesAreaX0 + (nodesAreaW - spanW) / 2;
+
+		// Luminous horizontal track line
+		int lineLeft = Math.min(nodesAreaX0, startX - 18);
+		int lineRight = Math.max(nodesAreaX1, startX + spanW + 18);
+		graphics.fill(lineLeft, lineY + 1, lineRight, lineY + 2, 0x33000000);
+		graphics.fill(lineLeft, lineY, lineRight, lineY + 1, 0x55FFFFFF);
 
 		String selectedId = controller.selectedEntry().map(e -> e.id).orElse("");
-		int textLeft = axisX + 10;
-		int textW = Math.max(30, this.listViewport.width() - (textLeft - this.listViewport.x()) - 6);
+		String activeHover = "";
 
-		int drawCount = Math.min(entries.size() - this.scrollOffset, visibleRows + 1);
-		for (int i = 0; i < drawCount; i++) {
+		// First pass: compute node positions & check hover
+		int[] nodeXs = new int[visibleCount];
+		for (int i = 0; i < visibleCount; i++) {
+			int nx = visibleCount == 1 ? startX : startX + (int) Math.round((double) i * spanW / (visibleCount - 1));
+			nodeXs[i] = nx;
 			ScrapbookEntryMetadata entry = entries.get(this.scrollOffset + i);
-			int rowY = this.listViewport.y() + i * ROW_HEIGHT;
-			boolean selected = Objects.equals(entry.id, selectedId);
-			boolean hovered = mouseX >= this.listViewport.x() && mouseX < this.listViewport.right()
-					&& mouseY >= rowY && mouseY < rowY + ROW_HEIGHT;
-
-			if (selected || hovered) {
-				int rowBg = selected ? SlateTheme.SURFACE_ACTIVE : SlateTheme.SURFACE_HOVER;
-				int rowBorder = selected ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE;
-				SlateTheme.drawCard(graphics, textLeft - 2, rowY + 1, textW + 1, ROW_HEIGHT - 2, rowBg, rowBorder);
+			Rect hitRect = new Rect(nx - 12, lineY - 8, 24, 22);
+			this.nodeHits.add(new NodeHit(hitRect, entry.id, this.scrollOffset + i));
+			if (hitRect.contains(mouseX, mouseY)) {
+				activeHover = entry.id;
 			}
+		}
 
-			// Event dot on vertical line
+		// Determine which entry is currently focused by the floating Focus Fan
+		String focusId = !activeHover.isEmpty() ? activeHover
+				: (!this.hoveredEntryId.isEmpty() && containsEntry(entries, this.hoveredEntryId) ? this.hoveredEntryId : selectedId);
+		if (focusId.isEmpty()) {
+			focusId = entries.get(this.scrollOffset).id;
+		}
+		int focusIndex = indexOfEntry(entries, focusId);
+		if (focusIndex < 0) {
+			focusIndex = this.scrollOffset;
+			focusId = entries.get(focusIndex).id;
+		}
+
+		// Draw nodes + date ticks along the horizontal axis
+		for (int i = 0; i < visibleCount; i++) {
+			ScrapbookEntryMetadata entry = entries.get(this.scrollOffset + i);
+			int nx = nodeXs[i];
+			boolean isSel = Objects.equals(entry.id, selectedId);
+			boolean isFocus = Objects.equals(entry.id, focusId);
 			boolean isAuto = entry.tags.contains("auto");
 			int dotColor = entry.kind == EntryKind.CLIP ? SlateTheme.ACCENT_CYAN : SlateTheme.SUCCESS;
-			int dotY = rowY + ROW_HEIGHT / 2;
-			if (selected) {
-				graphics.fill(axisX - 3, dotY - 4, axisX + 5, dotY + 4, (dotColor & 0x00FFFFFF) | 0x55000000);
+
+			if (isSel || isFocus) {
+				graphics.fill(nx - 4, lineY - 4, nx + 5, lineY + 5,
+						(dotColor & 0x00FFFFFF) | (isFocus ? 0x66000000 : 0x44000000));
 			}
-			graphics.fill(axisX - 2, dotY - 3, axisX + 4, dotY + 3, selected ? dotColor : SlateTheme.SURFACE_BG);
-			graphics.outline(axisX - 2, dotY - 3, 6, 6, dotColor);
+			int r = isFocus ? 3 : 2;
+			graphics.fill(nx - r, lineY - r, nx + r + 1, lineY + r + 1, isSel ? dotColor : 0xDD0F172A);
+			graphics.outline(nx - r, lineY - r, r * 2 + 1, r * 2 + 1, dotColor);
 			if (isAuto) {
-				graphics.fill(axisX, dotY - 1, axisX + 2, dotY + 1, SlateTheme.WARNING);
+				graphics.fill(nx, lineY, nx + 1, lineY + 1, SlateTheme.WARNING);
+			}
+
+			String dateLabel = DATE_FORMAT.format(
+					LocalDate.ofInstant(Instant.ofEpochMilli(entry.createdEpochMs), ZoneId.systemDefault()));
+			int dw = font.width(dateLabel);
+			graphics.text(font, dateLabel, nx - dw / 2, lineY + 6,
+					isFocus ? 0xFFFFFFFF : (isSel ? 0xFFE2E8F0 : 0x99CBD5E1), true);
+		}
+
+		// Compute Focus Fan anchor X above the focused node
+		int fanAnchorX = rail.x() + rail.width() / 2;
+		if (focusIndex >= this.scrollOffset && focusIndex < this.scrollOffset + visibleCount) {
+			fanAnchorX = nodeXs[focusIndex - this.scrollOffset];
+		}
+		int minFanX = Math.max(rail.x() + 74, trackX0 + 52);
+		int maxFanX = Math.max(minFanX, rail.right() - 74);
+		fanAnchorX = Math.max(minFanX, Math.min(maxFanX, fanAnchorX));
+
+		renderFocusFan(graphics, font, entries, focusIndex, fanAnchorX, lineY - 5, selectedId, controller, player);
+
+		// Keep fan alive while cursor is inside the fan cards too
+		if (activeHover.isEmpty() && this.fanBounds.contains(mouseX, mouseY)) {
+			for (int i = this.fanCardHits.size() - 1; i >= 0; i--) {
+				if (this.fanCardHits.get(i).rect().contains(mouseX, mouseY)) {
+					activeHover = this.fanCardHits.get(i).entryId();
+					break;
+				}
+			}
+			if (activeHover.isEmpty()) {
+				activeHover = focusId;
+			}
+		}
+		this.hoveredEntryId = activeHover;
+	}
+
+	private void renderFocusFan(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			List<ScrapbookEntryMetadata> entries,
+			int focusIdx,
+			int centerX,
+			int bottomY,
+			String selectedId,
+			AlbumSessionController controller,
+			SbClipTexturePlayer player) {
+		int centerX0 = centerX - CENTER_CARD_W / 2;
+		int centerY0 = bottomY - CENTER_CARD_H;
+
+		boolean hasLeft = focusIdx - 1 >= 0;
+		boolean hasRight = focusIdx + 1 < entries.size();
+
+		int fanLeft = hasLeft ? centerX0 - 38 : centerX0;
+		int fanRight = hasRight ? centerX0 + CENTER_CARD_W + 38 : centerX0 + CENTER_CARD_W;
+		this.fanBounds = new Rect(fanLeft, centerY0 - 4, fanRight - fanLeft, CENTER_CARD_H + 8);
+
+		if (hasLeft) {
+			ScrapbookEntryMetadata leftEntry = entries.get(focusIdx - 1);
+			Rect leftRect = new Rect(centerX0 - 34, bottomY - SIDE_CARD_H - 2, SIDE_CARD_W, SIDE_CARD_H);
+			drawFanCard(graphics, font, leftRect, leftEntry, -5.5f, false,
+					Objects.equals(leftEntry.id, selectedId), controller, player);
+			this.fanCardHits.add(new NodeHit(leftRect, leftEntry.id, focusIdx - 1));
+		}
+
+		if (hasRight) {
+			ScrapbookEntryMetadata rightEntry = entries.get(focusIdx + 1);
+			Rect rightRect = new Rect(centerX0 + CENTER_CARD_W - 16, bottomY - SIDE_CARD_H - 2, SIDE_CARD_W, SIDE_CARD_H);
+			drawFanCard(graphics, font, rightRect, rightEntry, 5.5f, false,
+					Objects.equals(rightEntry.id, selectedId), controller, player);
+			this.fanCardHits.add(new NodeHit(rightRect, rightEntry.id, focusIdx + 1));
+		}
+
+		ScrapbookEntryMetadata focusEntry = entries.get(focusIdx);
+		Rect centerRect = new Rect(centerX0, centerY0, CENTER_CARD_W, CENTER_CARD_H);
+		drawFanCard(graphics, font, centerRect, focusEntry, 0.0f, true,
+				Objects.equals(focusEntry.id, selectedId), controller, player);
+		this.fanCardHits.add(new NodeHit(centerRect, focusEntry.id, focusIdx));
+	}
+
+	private static void drawFanCard(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			Rect rect,
+			ScrapbookEntryMetadata entry,
+			float tiltDeg,
+			boolean focused,
+			boolean selected,
+			AlbumSessionController controller,
+			SbClipTexturePlayer player) {
+		boolean rotated = Math.abs(tiltDeg) > 0.01f;
+		if (rotated) {
+			float cx = rect.x() + rect.width() / 2.0f;
+			float cy = rect.y() + rect.height() / 2.0f;
+			graphics.pose().pushMatrix();
+			graphics.pose().rotateAbout((float) Math.toRadians(tiltDeg), cx, cy);
+		}
+		try {
+			// Drop shadow
+			graphics.fill(rect.x() + 2, rect.y() + 2, rect.right() + 2, rect.bottom() + 2, 0x44000000);
+			int border = selected ? SlateTheme.ACCENT_CYAN : (focused ? 0xFFF8FAFC : 0xFFD6CBB4);
+			SlateTheme.drawCard(graphics, rect.x(), rect.y(), rect.width(), rect.height(), 0xFFFAF6EE, border);
+
+			int pad = 3;
+			int imgX = rect.x() + pad;
+			int imgY = rect.y() + pad;
+			int imgW = rect.width() - pad * 2;
+			int imgH = focused ? rect.height() - 14 : rect.height() - pad * 2;
+
+			Identifier thumbId = player != null ? player.thumbTextureIdFor(controller.library(), entry) : null;
+			if (thumbId != null) {
+				graphics.blit(RenderPipelines.GUI_TEXTURED, thumbId, imgX, imgY, 0.0f, 0.0f, imgW, imgH, imgW, imgH);
+			} else {
+				int phColor = entry.kind == EntryKind.CLIP ? 0xFF164E63 : 0xFF1E3A2F;
+				graphics.fill(imgX, imgY, imgX + imgW, imgY + imgH, phColor);
+			}
+
+			if (entry.kind == EntryKind.CLIP) {
+				for (int sx = imgX + 2; sx < imgX + imgW - 2; sx += 6) {
+					graphics.fill(sx, imgY + 1, sx + 3, imgY + 2, 0xCCFFFFFF);
+				}
 			}
 
 			String badge = entry.kind == EntryKind.CLIP
 					? formatDuration(entry.durationMs)
 					: DATE_FORMAT.format(LocalDate.ofInstant(Instant.ofEpochMilli(entry.createdEpochMs), ZoneId.systemDefault()));
-			int badgeW = font.width(badge);
-			String title = SlateTheme.ellipsize(
-					font, entry.title.isEmpty() ? entry.id : entry.title, Math.max(12, textW - badgeW - 8));
-			SlateTheme.drawText(graphics, font, title, textLeft + 2, rowY + 4, SlateTheme.TEXT_PRIMARY);
-			SlateTheme.drawText(graphics, font, badge, textLeft + textW - badgeW - 3, rowY + 4,
-					entry.kind == EntryKind.CLIP ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_MUTED);
+			if (focused) {
+				int bw = font.width(badge) + 4;
+				graphics.fill(imgX + imgW - bw, imgY + imgH - 10, imgX + imgW, imgY + imgH, 0xB8000000);
+				graphics.text(font, badge, imgX + imgW - bw + 2, imgY + imgH - 9, 0xFFF8FAFC, false);
 
-			String sub = (isAuto ? "✦ " : "") + entry.world.displayName() + " · "
-					+ TIME_FORMAT.format(Instant.ofEpochMilli(entry.createdEpochMs));
-			SlateTheme.drawText(graphics, font, SlateTheme.ellipsize(font, sub, textW - 4),
-					textLeft + 2, rowY + 15, SlateTheme.TEXT_MUTED);
+				String title = SlateTheme.ellipsize(font, entry.title.isEmpty() ? entry.id : entry.title, rect.width() - 6);
+				graphics.text(font, title, rect.x() + 3, rect.bottom() - 10, 0xFF1E293B, false);
+			}
+		} finally {
+			if (rotated) {
+				graphics.pose().popMatrix();
+			}
 		}
-
-		SlateTheme.drawScrollbar(
-				graphics,
-				this.listViewport.right() - 4,
-				this.listViewport.y(),
-				this.listViewport.height(),
-				entries.size(),
-				visibleRows,
-				this.scrollOffset);
 	}
 
-	public boolean mouseClicked(double mouseX, double mouseY, int button, Rect rail, AlbumSessionController controller) {
-		if (!rail.contains(mouseX, mouseY)) {
+	public boolean mouseClicked(
+			double mouseX,
+			double mouseY,
+			int button,
+			Rect rail,
+			AlbumSessionController controller,
+			PageFlipAnimator flipAnimator) {
+		boolean inZone = rail.contains(mouseX, mouseY) || this.fanBounds.contains(mouseX, mouseY);
+		if (!inZone) {
 			this.searchFocused = false;
 			return false;
 		}
 		if (button != InputConstants.MOUSE_BUTTON_LEFT) {
-			return true;
+			return false;
 		}
 
-		if (this.searchBoxRect.contains(mouseX, mouseY)) {
+		// Fan cards sit highest — check top-to-bottom first
+		for (int i = this.fanCardHits.size() - 1; i >= 0; i--) {
+			NodeHit hit = this.fanCardHits.get(i);
+			if (hit.rect().contains(mouseX, mouseY)) {
+				selectEntryWithFlip(controller, hit.entryId(), flipAnimator);
+				return true;
+			}
+		}
+
+		if (this.searchTriggerRect.contains(mouseX, mouseY)) {
 			this.searchFocused = true;
+			JournalSounds.playClick();
 			return true;
 		}
 		this.searchFocused = false;
@@ -308,46 +373,57 @@ public final class TimelineRailPanel {
 		if (this.favBtnRect.contains(mouseX, mouseY)) {
 			controller.toggleFavoritesOnly();
 			this.scrollOffset = 0;
+			JournalSounds.playClick();
 			return true;
-		}
-		if (this.newStoryBtnRect.contains(mouseX, mouseY)) {
-			controller.createStory("Story " + (controller.stories().size() + 1));
-			return true;
-		}
-		for (ChipHit hit : this.worldChipHits) {
-			if (hit.rect().contains(mouseX, mouseY)) {
-				controller.toggleWorldExcluded(hit.id());
-				this.scrollOffset = 0;
-				return true;
-			}
-		}
-		for (ChipHit hit : this.storyChipHits) {
-			if (hit.rect().contains(mouseX, mouseY)) {
-				controller.setActiveStoryFilterId(hit.id());
-				this.scrollOffset = 0;
-				return true;
-			}
 		}
 
-		if (this.listViewport.contains(mouseX, mouseY)) {
-			int relY = (int) (mouseY - this.listViewport.y());
-			int idx = this.scrollOffset + relY / ROW_HEIGHT;
-			List<ScrapbookEntryMetadata> entries = controller.filteredEntries();
-			if (idx >= 0 && idx < entries.size()) {
-				controller.selectEntry(entries.get(idx).id);
+		if (this.scrollLeftRect.contains(mouseX, mouseY)) {
+			if (this.scrollOffset > 0) {
+				this.scrollOffset--;
+				JournalSounds.playClick();
+			}
+			return true;
+		}
+		if (this.scrollRightRect.contains(mouseX, mouseY)) {
+			int maxScroll = Math.max(0, controller.filteredEntries().size() - MAX_VISIBLE_DOTS);
+			if (this.scrollOffset < maxScroll) {
+				this.scrollOffset++;
+				JournalSounds.playClick();
+			}
+			return true;
+		}
+
+		for (NodeHit hit : this.nodeHits) {
+			if (hit.rect().contains(mouseX, mouseY)) {
+				selectEntryWithFlip(controller, hit.entryId(), flipAnimator);
 				return true;
 			}
 		}
-		return true;
+		return false;
+	}
+
+	private static void selectEntryWithFlip(
+			AlbumSessionController controller,
+			String nextId,
+			PageFlipAnimator flipAnimator) {
+		List<ScrapbookEntryMetadata> entries = controller.filteredEntries();
+		String prevId = controller.selectedEntry().map(e -> e.id).orElse("");
+		int prevIdx = indexOfEntry(entries, prevId);
+		int nextIdx = indexOfEntry(entries, nextId);
+		controller.selectEntry(nextId);
+		if (!Objects.equals(prevId, nextId) && flipAnimator != null) {
+			flipAnimator.trigger(nextIdx < prevIdx ? -1 : 1);
+		} else {
+			JournalSounds.playClick();
+		}
 	}
 
 	public boolean mouseScrolled(double mouseX, double mouseY, double verticalDelta, AlbumSessionController controller) {
-		if (!this.listViewport.contains(mouseX, mouseY)) {
+		if (!this.trackBounds.contains(mouseX, mouseY) && !this.fanBounds.contains(mouseX, mouseY)) {
 			return false;
 		}
 		int total = controller.filteredEntries().size();
-		int visibleRows = Math.max(1, this.listViewport.height() / ROW_HEIGHT);
-		int maxScroll = Math.max(0, total - visibleRows);
+		int maxScroll = Math.max(0, total - MAX_VISIBLE_DOTS);
 		if (verticalDelta < 0) {
 			this.scrollOffset = Math.min(maxScroll, this.scrollOffset + 1);
 		} else if (verticalDelta > 0) {
@@ -380,6 +456,19 @@ public final class TimelineRailPanel {
 		}
 		controller.setSearchText(controller.searchText() + ch);
 		return true;
+	}
+
+	private static boolean containsEntry(List<ScrapbookEntryMetadata> entries, String id) {
+		return indexOfEntry(entries, id) >= 0;
+	}
+
+	private static int indexOfEntry(List<ScrapbookEntryMetadata> entries, String id) {
+		for (int i = 0; i < entries.size(); i++) {
+			if (Objects.equals(entries.get(i).id, id)) {
+				return i;
+			}
+		}
+		return -1;
 	}
 
 	private static String formatDuration(long durationMs) {

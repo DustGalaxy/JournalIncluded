@@ -28,6 +28,12 @@ import org.slf4j.LoggerFactory;
 public final class AlbumSessionController {
 	private static final Logger LOGGER = LoggerFactory.getLogger("melt_tape");
 
+	public record NormalizedBounds(double x, double y, double width, double height) {
+	}
+
+	public static final double MIN_WIDGET_WIDTH = 0.08;
+	public static final double MIN_WIDGET_HEIGHT = 0.06;
+
 	public enum Tool {
 		SELECT,
 		PEN,
@@ -281,16 +287,93 @@ public final class AlbumSessionController {
 		this.dirty = true;
 	}
 
+	public static NormalizedBounds calculateCornerResize(
+			double origX,
+			double origY,
+			double origW,
+			double origH,
+			double dxNorm,
+			double dyNorm,
+			boolean dragLeft,
+			boolean dragTop) {
+		double newX;
+		double newW;
+		if (dragLeft) {
+			double right = Math.min(1.0, origX + origW);
+			newX = Math.max(0.0, Math.min(right - MIN_WIDGET_WIDTH, origX + dxNorm));
+			newW = Math.max(MIN_WIDGET_WIDTH, right - newX);
+		} else {
+			newX = Math.max(0.0, origX);
+			newW = Math.max(MIN_WIDGET_WIDTH, Math.min(1.0 - newX, origW + dxNorm));
+		}
+
+		double newY;
+		double newH;
+		if (dragTop) {
+			double bottom = Math.min(1.0, origY + origH);
+			newY = Math.max(0.0, Math.min(bottom - MIN_WIDGET_HEIGHT, origY + dyNorm));
+			newH = Math.max(MIN_WIDGET_HEIGHT, bottom - newY);
+		} else {
+			newY = Math.max(0.0, origY);
+			newH = Math.max(MIN_WIDGET_HEIGHT, Math.min(1.0 - newY, origH + dyNorm));
+		}
+		return new NormalizedBounds(newX, newY, newW, newH);
+	}
+
 	public void resizeWidget(int pageIndex, String widgetId, double nw, double nh) {
 		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
 		if (found.isEmpty()) {
 			return;
 		}
 		CanvasWidget copy = found.get().copy();
-		copy.width = Math.max(0.08, Math.min(1.0 - copy.x, nw));
-		copy.height = Math.max(0.06, Math.min(1.0 - copy.y, nh));
+		copy.width = Math.max(MIN_WIDGET_WIDTH, Math.min(1.0 - copy.x, nw));
+		copy.height = Math.max(MIN_WIDGET_HEIGHT, Math.min(1.0 - copy.y, nh));
 		this.activeBook.updateWidget(pageIndex, copy);
 		this.dirty = true;
+	}
+
+	public void resizeWidgetBounds(
+			int pageIndex,
+			String widgetId,
+			double nx,
+			double ny,
+			double nw,
+			double nh) {
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty()) {
+			return;
+		}
+		CanvasWidget copy = found.get().copy();
+		double clampedX = Math.max(0.0, Math.min(1.0 - MIN_WIDGET_WIDTH, nx));
+		double clampedY = Math.max(0.0, Math.min(1.0 - MIN_WIDGET_HEIGHT, ny));
+		copy.x = clampedX;
+		copy.y = clampedY;
+		copy.width = Math.max(MIN_WIDGET_WIDTH, Math.min(1.0 - clampedX, nw));
+		copy.height = Math.max(MIN_WIDGET_HEIGHT, Math.min(1.0 - clampedY, nh));
+		this.activeBook.updateWidget(pageIndex, copy);
+		this.dirty = true;
+	}
+
+	public void updateWidgetText(int pageIndex, String widgetId, String text) {
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty()) {
+			return;
+		}
+		CanvasWidget copy = found.get().copy();
+		copy.properties.put("text", text == null ? "" : text);
+		this.activeBook.updateWidget(pageIndex, copy);
+		commitBookMutation();
+	}
+
+	public void updatePipNoteTitle(int pageIndex, String widgetId, String title) {
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty()) {
+			return;
+		}
+		CanvasWidget copy = found.get().copy();
+		copy.properties.put("title", title == null ? "" : title);
+		this.activeBook.updateWidget(pageIndex, copy);
+		commitBookMutation();
 	}
 
 	public void commitCurrentGesture() {
@@ -467,6 +550,19 @@ public final class AlbumSessionController {
 		persistEntryMetadata(meta);
 	}
 
+	public void renameSelectedEntry(String newTitle) {
+		if (newTitle == null || newTitle.isBlank()) {
+			return;
+		}
+		Optional<ScrapbookEntryMetadata> entryOpt = selectedEntry();
+		if (entryOpt.isEmpty()) {
+			return;
+		}
+		ScrapbookEntryMetadata meta = entryOpt.get();
+		meta.title = newTitle.trim();
+		persistEntryMetadata(meta);
+	}
+
 	public StoryCollection createStory(String title) {
 		String clean = title == null || title.isBlank() ? "Story " + (this.stories.size() + 1) : title.trim();
 		String id = "story_" + System.currentTimeMillis() + "_" + (this.stories.size() + 1);
@@ -488,6 +584,24 @@ public final class AlbumSessionController {
 			LOGGER.warn("Failed to save stories", ex);
 		}
 		return story;
+	}
+
+	public void renameStory(String storyId, String newTitle) {
+		if (storyId == null || storyId.isBlank() || newTitle == null || newTitle.isBlank()) {
+			return;
+		}
+		String clean = newTitle.trim();
+		for (StoryCollection story : this.stories) {
+			if (Objects.equals(story.id, storyId)) {
+				story.title = clean;
+				try {
+					this.library.saveStories(this.stories);
+				} catch (IOException ex) {
+					LOGGER.warn("Failed to save renamed story {}", storyId, ex);
+				}
+				return;
+			}
+		}
 	}
 
 	private void persistEntryMetadata(ScrapbookEntryMetadata meta) {

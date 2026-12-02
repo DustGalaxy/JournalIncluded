@@ -15,6 +15,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -46,13 +47,19 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 			WorldSource world,
 			String dimension,
 			String biome,
-			String titlePrefix) {
+			String titlePrefix,
+			List<String> tags) {
 
 		public CaptureContext {
 			world = world != null ? world : new WorldSource("unknown", "Unknown World", false, "");
 			dimension = dimension == null || dimension.isBlank() ? "minecraft:overworld" : dimension.trim();
 			biome = biome == null ? "" : biome.trim();
 			titlePrefix = titlePrefix == null ? "" : titlePrefix.trim();
+			tags = tags == null ? List.of() : List.copyOf(tags);
+		}
+
+		public CaptureContext(WorldSource world, String dimension, String biome, String titlePrefix) {
+			this(world, dimension, biome, titlePrefix, List.of());
 		}
 	}
 
@@ -149,6 +156,14 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 	public boolean isCapturingPostRoll() {
 		synchronized (this) {
 			return this.ringBuffer.isCapturingPostRoll();
+		}
+	}
+
+	public synchronized void clearBuffer() {
+		this.ringBuffer.clear();
+		this.lastCaptureTimestampMs = Long.MIN_VALUE;
+		synchronized (this.clipStateLock) {
+			this.pendingClipRequest = null;
 		}
 	}
 
@@ -406,6 +421,7 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 		meta.world = ctx.world();
 		meta.dimension = ctx.dimension();
 		meta.biome = ctx.biome();
+		meta.tags = new ArrayList<>(ctx.tags());
 		meta.mediaFileName = mediaFileName;
 		meta.thumbnailFileName = thumbFileName;
 		meta.durationMs = durationMs;

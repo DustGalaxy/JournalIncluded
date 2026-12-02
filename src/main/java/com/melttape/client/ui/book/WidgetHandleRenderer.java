@@ -28,30 +28,47 @@ public final class WidgetHandleRenderer {
 	}
 
 	public static HandleHit hitTest(Rect box, double mouseX, double mouseY, boolean editMode) {
+		return hitTest(box, 0.0f, mouseX, mouseY, editMode);
+	}
+
+	public static HandleHit hitTest(Rect box, float rotationDeg, double mouseX, double mouseY, boolean editMode) {
 		if (box == null) {
 			return HandleHit.NONE;
+		}
+		double testX = mouseX;
+		double testY = mouseY;
+		if (Math.abs(rotationDeg) > 0.01f) {
+			double cx = box.x() + box.width() / 2.0;
+			double cy = box.y() + box.height() / 2.0;
+			double rad = -Math.toRadians(rotationDeg);
+			double cos = Math.cos(rad);
+			double sin = Math.sin(rad);
+			double dx = mouseX - cx;
+			double dy = mouseY - cy;
+			testX = cx + dx * cos - dy * sin;
+			testY = cy + dx * sin + dy * cos;
 		}
 		if (editMode) {
 			int rotCenterX = box.x() + box.width() / 2;
 			int rotCenterY = box.y() - ROTATE_STEM_LEN;
-			if (Math.abs(mouseX - rotCenterX) <= ROTATE_KNOB_RADIUS + 2
-					&& Math.abs(mouseY - rotCenterY) <= ROTATE_KNOB_RADIUS + 2) {
+			if (Math.abs(testX - rotCenterX) <= ROTATE_KNOB_RADIUS + 2
+					&& Math.abs(testY - rotCenterY) <= ROTATE_KNOB_RADIUS + 2) {
 				return HandleHit.ROTATE;
 			}
-			if (nearPoint(mouseX, mouseY, box.x(), box.y(), CORNER_RADIUS)) {
+			if (nearPoint(testX, testY, box.x(), box.y(), CORNER_RADIUS)) {
 				return HandleHit.RESIZE_TL;
 			}
-			if (nearPoint(mouseX, mouseY, box.right(), box.y(), CORNER_RADIUS)) {
+			if (nearPoint(testX, testY, box.right(), box.y(), CORNER_RADIUS)) {
 				return HandleHit.RESIZE_TR;
 			}
-			if (nearPoint(mouseX, mouseY, box.x(), box.bottom(), CORNER_RADIUS)) {
+			if (nearPoint(testX, testY, box.x(), box.bottom(), CORNER_RADIUS)) {
 				return HandleHit.RESIZE_BL;
 			}
-			if (nearPoint(mouseX, mouseY, box.right(), box.bottom(), CORNER_RADIUS)) {
+			if (nearPoint(testX, testY, box.right(), box.bottom(), CORNER_RADIUS)) {
 				return HandleHit.RESIZE_BR;
 			}
 		}
-		return box.contains(mouseX, mouseY) ? HandleHit.BODY : HandleHit.NONE;
+		return box.contains(testX, testY) ? HandleHit.BODY : HandleHit.NONE;
 	}
 
 	public static void renderSelectionHandles(
@@ -60,6 +77,16 @@ public final class WidgetHandleRenderer {
 			Rect box,
 			float rotationDeg,
 			boolean showAngleBadge) {
+		float cx = box.x() + box.width() / 2.0f;
+		float cy = box.y() + box.height() / 2.0f;
+		double rad = Math.toRadians(rotationDeg);
+		boolean rotated = Math.abs(rotationDeg) > 0.01f;
+
+		graphics.pose().pushMatrix();
+		if (rotated) {
+			graphics.pose().rotateAbout((float) rad, cx, cy);
+		}
+
 		// Selection outline
 		graphics.outline(box.x() - 1, box.y() - 1, box.width() + 2, box.height() + 2, SlateTheme.ACCENT_CYAN);
 
@@ -70,20 +97,24 @@ public final class WidgetHandleRenderer {
 		graphics.fill(rotX - 3, rotY - 3, rotX + 4, rotY + 4, SlateTheme.ACCENT_CYAN);
 		graphics.outline(rotX - 3, rotY - 3, 7, 7, 0xFF0B111C);
 
-		if (showAngleBadge) {
-			String degText = Math.round(rotationDeg) + "°";
-			int badgeW = font.width(degText) + 6;
-			int bx = rotX - badgeW / 2;
-			int by = rotY - 14;
-			SlateTheme.drawCard(graphics, bx, by, badgeW, 11, 0xE60B111C, SlateTheme.ACCENT_CYAN);
-			graphics.text(font, degText, bx + 3, by + 2, 0xFFFFFFFF, false);
-		}
-
 		// 4 corner resize handles
 		drawCornerHandle(graphics, box.x(), box.y());
 		drawCornerHandle(graphics, box.right(), box.y());
 		drawCornerHandle(graphics, box.x(), box.bottom());
 		drawCornerHandle(graphics, box.right(), box.bottom());
+
+		graphics.pose().popMatrix();
+
+		if (showAngleBadge) {
+			double stemDist = box.height() / 2.0 + ROTATE_STEM_LEN;
+			int badgeCenterX = (int) Math.round(cx + Math.sin(rad) * stemDist);
+			int badgeY = (int) Math.round(cy - Math.cos(rad) * stemDist) - 14;
+			String degText = Math.round(rotationDeg) + "°";
+			int badgeW = font.width(degText) + 6;
+			int bx = badgeCenterX - badgeW / 2;
+			SlateTheme.drawCard(graphics, bx, badgeY, badgeW, 11, 0xE60B111C, SlateTheme.ACCENT_CYAN);
+			graphics.text(font, degText, bx + 3, badgeY + 2, 0xFFFFFFFF, false);
+		}
 	}
 
 	private static void drawCornerHandle(GuiGraphicsExtractor graphics, int cx, int cy) {

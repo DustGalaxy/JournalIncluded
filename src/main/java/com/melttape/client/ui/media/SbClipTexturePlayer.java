@@ -3,6 +3,7 @@ package com.melttape.client.ui.media;
 import com.melttape.MeltTapeClientMod;
 import com.melttape.core.media.SbClipCodec;
 import com.melttape.core.media.VideoFrame;
+import com.melttape.core.scrapbook.CanvasWidget;
 import com.melttape.core.storage.CrossInstanceLibrary;
 import com.melttape.core.storage.EntryKind;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
@@ -12,7 +13,15 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -23,201 +32,365 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Autonomous GPU texture player for Melt Tape {@code photo.png} and {@code .sbclip} recordings.
- * Safely allocates and releases {@link DynamicTexture} instances on the Minecraft {@link TextureManager}.
+ * Maintains per-widget texture slots, decodes frames off the render thread, and safely disposes
+ * {@link DynamicTexture} resources on close or entry switch.
  */
 public final class SbClipTexturePlayer implements AutoCloseable {
 	private static final Logger LOGGER = LoggerFactory.getLogger(MeltTapeClientMod.MOD_ID);
-	private static final Identifier TEXTURE_ID =
-			Identifier.fromNamespaceAndPath(MeltTapeClientMod.MOD_ID, "active_media_preview");
 
-	private String loadedEntryId = "";
-	private SbClipCodec.SbClipReader clipReader;
-	private DynamicTexture activeTexture;
-	private int mediaWidth = 0;
-	private int mediaHeight = 0;
-	private int currentFrameIndex = -1;
-	private long playheadMs = 0L;
-	private long totalDurationMs = 0L;
-	private boolean playing = false;
-
-	public Identifier textureId() {
-		return this.activeTexture != null ? TEXTURE_ID : null;
+	private record DecodedFrame(int frameIndex, int width, int height, int[] argbPixels) {
 	}
 
-	public int mediaWidth() {
-		return this.mediaWidth;
-	}
+	private static final class MediaSlot {
+		final String key;
+		final Identifier textureId;
+		SbClipCodec.SbClipReader clipReader;
+		DynamicTexture texture;
+		int mediaWidth = 0;
+		int mediaHeight = 0;
+		int currentFrameIndex = -1;
+		volatile int requestedFrameIndex = -1;
+		long playheadMs = 0L;
+		long totalDurationMs = 0L;
+		boolean playing = false;
+		final AtomicBoolean decodeInFlight = new AtomicBoolean(false);
+		final AtomicReference<DecodedFrame> pendingFrame = new AtomicReference<>();
 
-	public int mediaHeight() {
-		return this.mediaHeight;
-	}
-
-	public boolean isPlaying() {
-		return this.playing;
-	}
-
-	public boolean isClip() {
-		return this.clipReader != null;
-	}
-
-	public long playheadMs() {
-		return this.playheadMs;
-	}
-
-	public long totalDurationMs() {
-		return this.totalDurationMs;
-	}
-
-	public int currentFrameIndex() {
-		return this.currentFrameIndex;
-	}
-
-	public int totalFrames() {
-		return this.clipReader != null ? this.clipReader.frameCount() : (this.activeTexture != null ? 1 : 0);
-	}
-
-	public void togglePlay() {
-		if (this.clipReader == null || this.clipReader.frameCount() <= 1) {
-			return;
+		MediaSlot(String key, Identifier textureId) {
+			this.key = key;
+			this.textureId = textureId;
 		}
-		this.playing = !this.playing;
 	}
 
-	public void seekFraction(double fraction) {
-		if (this.clipReader == null || this.totalDurationMs <= 0L) {
-			return;
-		}
-		double clamped = Math.max(0.0, Math.min(1.0, fraction));
-		this.playheadMs = Math.round(clamped * this.totalDurationMs);
-		uploadFrameAtPlayhead();
-	}
+	private static final int MAX_THUMB_CACHE = 24;
 
-	public void loadEntry(CrossInstanceLibrary library, ScrapbookEntryMetadata entry) {
+	private final Map<String, MediaSlot> slots = new LinkedHashMap<>();
+	private final Map<String, MediaSlot> thumbSlots = new LinkedHashMap<>();
+	private final AtomicInteger slotSeq = new AtomicInteger(0);
+	private final ExecutorService decoderExecutor = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "melt-tape-decoder");
+		t.setDaemon(true);
+		return t;
+	});
+
+	private String activeEntryId = "";
+
+	public static String mediaKey(ScrapbookEntryMetadata entry, CanvasWidget widget) {
 		if (entry == null || entry.id == null || entry.id.isBlank()) {
-			clearMedia();
-			return;
+			return "";
 		}
-		if (Objects.equals(this.loadedEntryId, entry.id)) {
+		String widgetMedia = widget != null && widget.properties != null
+				? widget.properties.getOrDefault("media", "")
+				: "";
+		String fileName = !widgetMedia.isBlank() ? widgetMedia
+				: (!entry.mediaFileName.isBlank() ? entry.mediaFileName : entry.thumbnailFileName);
+		return entry.id + "/" + fileName;
+	}
+
+	public void syncActiveEntry(String entryId) {
+		String next = entryId == null ? "" : entryId;
+		if (Objects.equals(this.activeEntryId, next)) {
 			return;
 		}
 		clearMedia();
-		this.loadedEntryId = entry.id;
+		this.activeEntryId = next;
+	}
 
-		try {
-			Path entryDir = library.entryDirectory(entry.id);
-			if (entry.kind == EntryKind.CLIP && !entry.mediaFileName.isBlank()) {
-				Path clipPath = entryDir.resolve(entry.mediaFileName);
-				if (Files.isRegularFile(clipPath)) {
-					this.clipReader = new SbClipCodec.SbClipReader(clipPath);
-					this.totalDurationMs = Math.max(1L, this.clipReader.header().totalDurationMs());
-					this.playheadMs = 0L;
-					this.playing = false;
-					uploadFrameAtPlayhead();
-					return;
-				}
-			}
-
-			String imageName = !entry.mediaFileName.isBlank() ? entry.mediaFileName : entry.thumbnailFileName;
-			if (!imageName.isBlank()) {
-				Path imagePath = entryDir.resolve(imageName);
-				if (Files.isRegularFile(imagePath)) {
-					uploadImageBytes(Files.readAllBytes(imagePath));
-					return;
-				}
-			}
-			Path thumbFallback = entryDir.resolve("thumb.png");
-			if (Files.isRegularFile(thumbFallback)) {
-				uploadImageBytes(Files.readAllBytes(thumbFallback));
-			}
-		} catch (IOException | RuntimeException ex) {
-			LOGGER.warn("Failed to load media preview for {}", entry.id, ex);
-			clearMedia();
+	public Identifier textureIdFor(CrossInstanceLibrary library, ScrapbookEntryMetadata entry, CanvasWidget widget) {
+		if (entry == null || entry.id == null || entry.id.isBlank()) {
+			return null;
 		}
+		syncActiveEntry(entry.id);
+		String key = mediaKey(entry, widget);
+		if (key.isEmpty()) {
+			return null;
+		}
+		MediaSlot slot = this.slots.get(key);
+		if (slot == null) {
+			slot = createAndLoadSlot(library, entry, widget, key);
+		}
+		flushPendingUpload(slot);
+		return slot.texture != null ? slot.textureId : null;
+	}
+
+	public boolean isPlaying(String key) {
+		MediaSlot slot = this.slots.get(key);
+		return slot != null && slot.playing;
+	}
+
+	public long playheadMs(String key) {
+		MediaSlot slot = this.slots.get(key);
+		return slot != null ? slot.playheadMs : 0L;
+	}
+
+	public long totalDurationMs(String key) {
+		MediaSlot slot = this.slots.get(key);
+		return slot != null ? slot.totalDurationMs : 0L;
+	}
+
+	public void togglePlay(String key) {
+		MediaSlot slot = this.slots.get(key);
+		if (slot == null || slot.clipReader == null || slot.clipReader.frameCount() <= 1) {
+			return;
+		}
+		slot.playing = !slot.playing;
+	}
+
+	public void seekFraction(String key, double fraction) {
+		MediaSlot slot = this.slots.get(key);
+		if (slot == null || slot.clipReader == null || slot.totalDurationMs <= 0L) {
+			return;
+		}
+		double clamped = Math.max(0.0, Math.min(1.0, fraction));
+		slot.playheadMs = Math.round(clamped * slot.totalDurationMs);
+		requestFrameAtPlayhead(slot);
+	}
+
+	public Identifier thumbTextureIdFor(CrossInstanceLibrary library, ScrapbookEntryMetadata entry) {
+		if (library == null || entry == null || entry.id == null || entry.id.isBlank()) {
+			return null;
+		}
+		MediaSlot slot = this.thumbSlots.get(entry.id);
+		if (slot == null) {
+			if (this.thumbSlots.size() >= MAX_THUMB_CACHE) {
+				Iterator<Map.Entry<String, MediaSlot>> it = this.thumbSlots.entrySet().iterator();
+				if (it.hasNext()) {
+					MediaSlot oldest = it.next().getValue();
+					Minecraft mc = Minecraft.getInstance();
+					releaseSlotTexture(oldest, mc != null ? mc.getTextureManager() : null);
+					it.remove();
+				}
+			}
+			Identifier texId = Identifier.fromNamespaceAndPath(
+					MeltTapeClientMod.MOD_ID, "thumb_slot_" + this.slotSeq.incrementAndGet());
+			slot = new MediaSlot("thumb:" + entry.id, texId);
+			this.thumbSlots.put(entry.id, slot);
+
+			Path entryDir = library.entryDirectory(entry.id);
+			String thumbName = !entry.thumbnailFileName.isBlank() ? entry.thumbnailFileName : "thumb.png";
+			Path thumbPath = entryDir.resolve(thumbName);
+			if (!Files.isRegularFile(thumbPath) && !entry.mediaFileName.isBlank() && !entry.mediaFileName.endsWith(".sbclip")) {
+				thumbPath = entryDir.resolve(entry.mediaFileName);
+			}
+			if (Files.isRegularFile(thumbPath)) {
+				requestStaticImageDecode(slot, thumbPath);
+			}
+		}
+		flushPendingUpload(slot);
+		return slot.texture != null ? slot.textureId : null;
 	}
 
 	public void tick(long deltaMs) {
-		if (!this.playing || this.clipReader == null || this.totalDurationMs <= 0L) {
-			return;
+		long step = Math.max(1L, deltaMs);
+		for (MediaSlot slot : this.slots.values()) {
+			if (slot.playing && slot.clipReader != null && slot.totalDurationMs > 0L) {
+				slot.playheadMs += step;
+				if (slot.playheadMs > slot.totalDurationMs) {
+					slot.playheadMs = 0L;
+				}
+				requestFrameAtPlayhead(slot);
+			}
+			flushPendingUpload(slot);
 		}
-		this.playheadMs += Math.max(1L, deltaMs);
-		if (this.playheadMs > this.totalDurationMs) {
-			this.playheadMs = 0L;
+		for (MediaSlot thumb : this.thumbSlots.values()) {
+			flushPendingUpload(thumb);
 		}
-		uploadFrameAtPlayhead();
 	}
 
-	private void uploadFrameAtPlayhead() {
-		if (this.clipReader == null || this.clipReader.frameCount() == 0) {
-			return;
-		}
-		int idx = this.clipReader.findFrameIndexAtTime(this.playheadMs);
-		if (idx < 0 || idx == this.currentFrameIndex) {
-			return;
-		}
+	private MediaSlot createAndLoadSlot(
+			CrossInstanceLibrary library,
+			ScrapbookEntryMetadata entry,
+			CanvasWidget widget,
+			String key) {
+		Identifier texId = Identifier.fromNamespaceAndPath(
+				MeltTapeClientMod.MOD_ID, "media_slot_" + this.slotSeq.incrementAndGet());
+		MediaSlot slot = new MediaSlot(key, texId);
+		this.slots.put(key, slot);
+
 		try {
-			VideoFrame frame = this.clipReader.readFrame(idx);
-			uploadImageBytes(frame.jpegBytes());
-			this.currentFrameIndex = idx;
-		} catch (IOException ex) {
-			LOGGER.warn("Failed to decode .sbclip frame {}", idx, ex);
-			this.playing = false;
+			Path entryDir = library.entryDirectory(entry.id);
+			String widgetMedia = widget != null && widget.properties != null
+					? widget.properties.getOrDefault("media", "")
+					: "";
+			String mediaName = !widgetMedia.isBlank() ? widgetMedia : entry.mediaFileName;
+
+			if ((entry.kind == EntryKind.CLIP || mediaName.endsWith(".sbclip")) && !mediaName.isBlank()) {
+				Path clipPath = entryDir.resolve(mediaName);
+				if (Files.isRegularFile(clipPath)) {
+					slot.clipReader = new SbClipCodec.SbClipReader(clipPath);
+					slot.totalDurationMs = Math.max(1L, slot.clipReader.header().totalDurationMs());
+					slot.playheadMs = 0L;
+					slot.playing = false;
+					requestFrameAtPlayhead(slot);
+					return slot;
+				}
+			}
+
+			String imageName = !mediaName.isBlank() ? mediaName : entry.thumbnailFileName;
+			Path imagePath = !imageName.isBlank() ? entryDir.resolve(imageName) : null;
+			if (imagePath == null || !Files.isRegularFile(imagePath)) {
+				Path thumbFallback = entryDir.resolve("thumb.png");
+				imagePath = Files.isRegularFile(thumbFallback) ? thumbFallback : null;
+			}
+			if (imagePath != null) {
+				requestStaticImageDecode(slot, imagePath);
+			}
+		} catch (IOException | RuntimeException ex) {
+			LOGGER.warn("Failed to open media slot {}", key, ex);
 		}
+		return slot;
 	}
 
-	private void uploadImageBytes(byte[] encodedBytes) throws IOException {
+	private void requestStaticImageDecode(MediaSlot slot, Path imagePath) {
+		if (!slot.decodeInFlight.compareAndSet(false, true)) {
+			return;
+		}
+		this.decoderExecutor.execute(() -> {
+			try {
+				byte[] bytes = Files.readAllBytes(imagePath);
+				DecodedFrame decoded = decodeImageBytes(0, bytes);
+				slot.pendingFrame.set(decoded);
+			} catch (IOException | RuntimeException ex) {
+				LOGGER.warn("Failed to decode image {}", imagePath, ex);
+			} finally {
+				slot.decodeInFlight.set(false);
+			}
+		});
+	}
+
+	private void requestFrameAtPlayhead(MediaSlot slot) {
+		if (slot.clipReader == null || slot.clipReader.frameCount() == 0) {
+			return;
+		}
+		int idx = slot.clipReader.findFrameIndexAtTime(slot.playheadMs);
+		if (idx < 0 || idx == slot.currentFrameIndex || idx == slot.requestedFrameIndex) {
+			return;
+		}
+		slot.requestedFrameIndex = idx;
+		if (!slot.decodeInFlight.compareAndSet(false, true)) {
+			return;
+		}
+		scheduleClipDecode(slot);
+	}
+
+	private void scheduleClipDecode(MediaSlot slot) {
+		this.decoderExecutor.execute(() -> {
+			try {
+				while (true) {
+					int targetIdx = slot.requestedFrameIndex;
+					SbClipCodec.SbClipReader reader = slot.clipReader;
+					if (reader == null || targetIdx < 0 || targetIdx == slot.currentFrameIndex) {
+						break;
+					}
+					VideoFrame frame = reader.readFrame(targetIdx);
+					DecodedFrame decoded = decodeImageBytes(targetIdx, frame.jpegBytes());
+					slot.pendingFrame.set(decoded);
+					if (slot.requestedFrameIndex == targetIdx) {
+						break;
+					}
+				}
+			} catch (IOException | RuntimeException ex) {
+				LOGGER.warn("Failed to decode .sbclip frame for {}", slot.key, ex);
+				slot.playing = false;
+			} finally {
+				slot.decodeInFlight.set(false);
+			}
+		});
+	}
+
+	private static DecodedFrame decodeImageBytes(int frameIndex, byte[] encodedBytes) throws IOException {
 		BufferedImage buffered = ImageIO.read(new ByteArrayInputStream(encodedBytes));
 		if (buffered == null) {
 			throw new IOException("Unsupported image bytes");
 		}
 		int w = buffered.getWidth();
 		int h = buffered.getHeight();
-		NativeImage nativeImage = new NativeImage(w, h, false);
-		for (int y = 0; y < h; y++) {
-			for (int x = 0; x < w; x++) {
-				nativeImage.setPixel(x, y, buffered.getRGB(x, y));
+		int[] argb = buffered.getRGB(0, 0, w, h, null, 0, w);
+		return new DecodedFrame(frameIndex, w, h, argb);
+	}
+
+	private void flushPendingUpload(MediaSlot slot) {
+		DecodedFrame frame = slot.pendingFrame.getAndSet(null);
+		if (frame == null) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		if (mc == null || mc.getTextureManager() == null) {
+			return;
+		}
+		if (slot.texture != null && slot.mediaWidth == frame.width() && slot.mediaHeight == frame.height()) {
+			NativeImage existing = slot.texture.getPixels();
+			if (existing != null) {
+				writeArgbPixels(existing, frame.width(), frame.height(), frame.argbPixels());
+				slot.texture.upload();
+				slot.currentFrameIndex = frame.frameIndex();
+				return;
 			}
 		}
 
-		TextureManager manager = Minecraft.getInstance().getTextureManager();
-		releaseTextureOnly();
-		this.activeTexture = new DynamicTexture(() -> "melt_tape_media", nativeImage);
-		manager.register(TEXTURE_ID, this.activeTexture);
-		this.mediaWidth = w;
-		this.mediaHeight = h;
+		NativeImage nativeImage = new NativeImage(frame.width(), frame.height(), false);
+		writeArgbPixels(nativeImage, frame.width(), frame.height(), frame.argbPixels());
+		releaseSlotTexture(slot, mc.getTextureManager());
+		slot.texture = new DynamicTexture(() -> "melt_tape_" + slot.key, nativeImage);
+		mc.getTextureManager().register(slot.textureId, slot.texture);
+		slot.mediaWidth = frame.width();
+		slot.mediaHeight = frame.height();
+		slot.currentFrameIndex = frame.frameIndex();
+	}
+
+	private static void writeArgbPixels(NativeImage target, int width, int height, int[] argb) {
+		for (int y = 0; y < height; y++) {
+			int row = y * width;
+			for (int x = 0; x < width; x++) {
+				target.setPixel(x, y, argb[row + x]);
+			}
+		}
 	}
 
 	public void clearMedia() {
-		this.loadedEntryId = "";
-		this.currentFrameIndex = -1;
-		this.playheadMs = 0L;
-		this.totalDurationMs = 0L;
-		this.playing = false;
-		this.mediaWidth = 0;
-		this.mediaHeight = 0;
-		if (this.clipReader != null) {
-			try {
-				this.clipReader.close();
-			} catch (IOException ex) {
-				LOGGER.debug("Failed to close SbClipReader", ex);
+		this.activeEntryId = "";
+		Minecraft mc = Minecraft.getInstance();
+		TextureManager manager = mc != null ? mc.getTextureManager() : null;
+		Iterator<MediaSlot> it = this.slots.values().iterator();
+		while (it.hasNext()) {
+			MediaSlot slot = it.next();
+			slot.playing = false;
+			slot.pendingFrame.set(null);
+			if (slot.clipReader != null) {
+				try {
+					slot.clipReader.close();
+				} catch (IOException ex) {
+					LOGGER.debug("Failed to close SbClipReader", ex);
+				}
+				slot.clipReader = null;
 			}
-			this.clipReader = null;
+			releaseSlotTexture(slot, manager);
+			it.remove();
 		}
-		releaseTextureOnly();
 	}
 
-	private void releaseTextureOnly() {
-		if (this.activeTexture != null) {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc != null && mc.getTextureManager() != null) {
-				mc.getTextureManager().release(TEXTURE_ID);
+	private static void releaseSlotTexture(MediaSlot slot, TextureManager manager) {
+		if (slot.texture != null) {
+			if (manager != null) {
+				manager.release(slot.textureId);
 			}
-			this.activeTexture.close();
-			this.activeTexture = null;
+			slot.texture.close();
+			slot.texture = null;
 		}
 	}
 
 	@Override
 	public void close() {
+		this.decoderExecutor.shutdownNow();
 		clearMedia();
+		Minecraft mc = Minecraft.getInstance();
+		TextureManager manager = mc != null ? mc.getTextureManager() : null;
+		Iterator<MediaSlot> it = this.thumbSlots.values().iterator();
+		while (it.hasNext()) {
+			MediaSlot slot = it.next();
+			slot.pendingFrame.set(null);
+			releaseSlotTexture(slot, manager);
+			it.remove();
+		}
 	}
 }

@@ -16,7 +16,10 @@ class BookLayoutCalculatorTest {
 			assertTrue(layout.leftPage().right() <= layout.spine().x());
 			assertTrue(layout.spine().right() <= layout.rightPage().x());
 			assertTrue(layout.bookCover().bottom() <= layout.toolbar().y());
-			assertTrue(layout.timelineRail().right() <= layout.mainArea().x());
+			assertTrue(layout.bookCover().bottom() <= layout.timelineRail().y());
+			assertTrue(layout.mainArea().bottom() <= layout.timelineRail().y());
+			assertEquals(layout.leftPage().width(), layout.rightPage().width());
+			assertTrue(Math.abs((layout.spine().x() + layout.spine().width() / 2.0) - dims[0] / 2.0) <= 1.0);
 		}
 
 		BookLayoutCalculator.Rect page = new BookLayoutCalculator.Rect(100, 50, 200, 100);

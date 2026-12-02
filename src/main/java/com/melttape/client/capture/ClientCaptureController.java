@@ -12,6 +12,8 @@ import com.melttape.core.storage.WorldSource;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.Minecraft;
@@ -88,11 +90,15 @@ public final class ClientCaptureController {
 	}
 
 	public void triggerClip(Minecraft client) {
+		triggerClip(client, List.of());
+	}
+
+	public void triggerClip(Minecraft client, List<String> extraTags) {
 		if (client == null || client.level == null || client.player == null) {
 			return;
 		}
 		MeltTapeConfig cfg = this.configManager.config();
-		CaptureSessionCoordinator.CaptureContext ctx = buildContext(client);
+		CaptureSessionCoordinator.CaptureContext ctx = buildContext(client, extraTags);
 		long nowMs = System.currentTimeMillis();
 
 		if (cfg.postSeconds > 0) {
@@ -158,8 +164,13 @@ public final class ClientCaptureController {
 			client.player.sendOverlayMessage(Component.translatable(
 					"melt_tape.toast.auto_moment",
 					Component.translatable(reason.translationKey())));
-			triggerClip(client);
+			triggerClip(client, List.of("auto", reason.name().toLowerCase(Locale.ROOT)));
 		}
+	}
+
+	public void onWorldChanged() {
+		this.coordinator.clearBuffer();
+		this.autoMomentDetector.reset();
 	}
 
 	public int countSavedEntries() {
@@ -257,6 +268,10 @@ public final class ClientCaptureController {
 	}
 
 	private static CaptureSessionCoordinator.CaptureContext buildContext(Minecraft client) {
+		return buildContext(client, List.of());
+	}
+
+	private static CaptureSessionCoordinator.CaptureContext buildContext(Minecraft client, List<String> extraTags) {
 		WorldSource world = resolveWorldSource(client);
 		String dimension = client.level != null
 				? client.level.dimension().identifier().toString()
@@ -268,7 +283,7 @@ public final class ClientCaptureController {
 					.map(key -> key.identifier().toString())
 					.orElse("minecraft:plains");
 		}
-		return new CaptureSessionCoordinator.CaptureContext(world, dimension, biome, world.displayName());
+		return new CaptureSessionCoordinator.CaptureContext(world, dimension, biome, world.displayName(), extraTags);
 	}
 
 	private static WorldSource resolveWorldSource(Minecraft client) {

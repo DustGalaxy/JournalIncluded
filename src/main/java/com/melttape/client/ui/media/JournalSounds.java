@@ -1,0 +1,40 @@
+package com.melttape.client.ui.media;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+
+/**
+ * Plays lightweight tactile book, paper, and UI sounds through Minecraft's sound manager.
+ */
+public final class JournalSounds {
+	private JournalSounds() {
+	}
+
+	public static void playPageTurn() {
+		playUi(SoundEvents.BOOK_PAGE_TURN, 1.0f, 0.75f);
+	}
+
+	public static void playBookClose() {
+		playUi(SoundEvents.BOOK_PUT, 0.95f, 0.65f);
+	}
+
+	public static void playPlaceWidget() {
+		playUi(SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 1.05f, 0.60f);
+	}
+
+	public static void playClick() {
+		playUi(SoundEvents.UI_BUTTON_CLICK.value(), 1.0f, 0.45f);
+	}
+
+	private static void playUi(SoundEvent event, float pitch, float volume) {
+		if (event == null) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		if (mc != null && mc.getSoundManager() != null) {
+			mc.getSoundManager().play(SimpleSoundInstance.forUI(event, pitch, volume));
+		}
+	}
+}

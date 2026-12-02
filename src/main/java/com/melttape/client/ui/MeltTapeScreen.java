@@ -2,11 +2,15 @@ package com.melttape.client.ui;
 
 import com.melttape.MeltTapeClientMod;
 import com.melttape.client.capture.ClientCaptureController;
+import com.melttape.client.ui.book.PageFlipAnimator;
 import com.melttape.client.ui.context.ContextMenuOverlay;
+import com.melttape.client.ui.media.JournalSounds;
+import com.melttape.client.ui.media.PageMusicPlayer;
 import com.melttape.client.ui.media.SbClipTexturePlayer;
 import com.melttape.client.ui.panels.BookCanvasPanel;
 import com.melttape.client.ui.panels.SettingsPanel;
 import com.melttape.client.ui.panels.TimelineRailPanel;
+import com.melttape.client.ui.slate.InlineTextEditor;
 import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.config.CaptureHudMode;
 import com.melttape.config.MeltTapeConfig;
@@ -24,8 +28,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /**
- * Thin Draft C screen shell coordinating the left dot-line timeline rail, physical 2-page book,
- * settings panel, autonomous {@code .sbclip} texture player, and right-click context menus.
+ * Windowless, diegetic in-game journal screen floating directly over the live Minecraft world.
  */
 public final class MeltTapeScreen extends Screen {
 	private final AlbumSessionController controller;
@@ -34,6 +37,9 @@ public final class MeltTapeScreen extends Screen {
 	private final SettingsPanel settingsPanel = new SettingsPanel();
 	private final ContextMenuOverlay contextMenu = new ContextMenuOverlay();
 	private final SbClipTexturePlayer clipPlayer = new SbClipTexturePlayer();
+	private final PageMusicPlayer musicPlayer = new PageMusicPlayer();
+	private final PageFlipAnimator flipAnimator = new PageFlipAnimator();
+	private final InlineTextEditor inlineEditor = new InlineTextEditor();
 
 	private DraftCLayout layout;
 	private long lastFrameMs = System.currentTimeMillis();
@@ -58,12 +64,17 @@ public final class MeltTapeScreen extends Screen {
 		return this.bookPanel.editBtnRect();
 	}
 
+	public Rect settingsBtnRect() {
+		return this.headerSettingsRect;
+	}
+
 	@Override
 	protected void init() {
 		super.init();
 		SlateTheme.apply(MeltTapeClientMod.configManager().config().uiTheme);
 		this.controller.refreshFromLibrary();
 		this.layout = BookLayoutCalculator.calculate(this.width, this.height);
+		JournalSounds.playPageTurn();
 	}
 
 	@Override
@@ -72,74 +83,59 @@ public final class MeltTapeScreen extends Screen {
 		long dt = Math.max(0L, Math.min(100L, nowMs - this.lastFrameMs));
 		this.lastFrameMs = nowMs;
 		this.clipPlayer.tick(dt);
+		this.flipAnimator.tick(dt);
 
 		this.layout = BookLayoutCalculator.calculate(this.width, this.height);
-		SlateTheme.drawPanel(
-				graphics,
-				this.layout.outerPanel().x(), this.layout.outerPanel().y(),
-				this.layout.outerPanel().width(), this.layout.outerPanel().height());
 
-		renderHeader(graphics, this.layout.header(), mouseX, mouseY);
-		this.timelinePanel.render(graphics, this.font, this.layout.timelineRail(), this.controller, mouseX, mouseY);
+		// Soft ambient world vignette (no window chrome or panels)
+		boolean lightUi = SlateTheme.currentTheme().isLight();
+		int topTint = lightUi ? 0x48101620 : 0x55080C14;
+		int botTint = lightUi ? 0x6C080C14 : 0x8804060C;
+		graphics.fillGradient(0, 0, this.width, this.height, topTint, botTint);
+
+		renderCornerControls(graphics, this.layout.header(), mouseX, mouseY);
 
 		if (this.controller.isSettingsOpen()) {
-			this.settingsPanel.render(graphics, this.font, this.layout.mainArea(), this.controller, mouseX, mouseY);
+			this.settingsPanel.render(graphics, this.font, this.layout, this.controller,
+					this.flipAnimator, mouseX, mouseY);
 		} else {
-			this.bookPanel.render(graphics, this.font, this.layout, this.controller, this.clipPlayer, mouseX, mouseY);
+			this.bookPanel.render(graphics, this.font, this.layout, this.controller,
+					this.clipPlayer, this.musicPlayer, this.flipAnimator, mouseX, mouseY);
 		}
 
-		// Render context menu last so it sits above every widget and handle
+		// Render bottom horizontal dot-timeline + floating Focus Fan above the lower book edge
+		this.timelinePanel.render(graphics, this.font, this.layout.timelineRail(), this.controller,
+				this.clipPlayer, mouseX, mouseY);
+
+		// Render context menu & inline editor last so they sit above every widget and handle
 		this.contextMenu.render(graphics, this.font, mouseX, mouseY);
+		this.inlineEditor.render(graphics, this.font, this.width, this.height, mouseX, mouseY);
 	}
 
-	private void renderHeader(GuiGraphicsExtractor graphics, Rect header, int mouseX, int mouseY) {
-		SlateTheme.drawCard(graphics, header.x(), header.y(), header.width(), header.height(),
-				SlateTheme.HEADER_BG, SlateTheme.BORDER_SUBTLE);
+	private void renderCornerControls(GuiGraphicsExtractor graphics, Rect header, int mouseX, int mouseY) {
+		int y = header.y() + 2;
+		this.headerCloseRect = new Rect(header.right() - 14, y, 12, 12);
+		this.headerSettingsRect = new Rect(this.headerCloseRect.x() - 16, y, 12, 12);
 
-		int x = header.x() + 6;
-		int cy = header.y() + (header.height() - this.font.lineHeight) / 2;
-		SlateTheme.drawCard(graphics, x, header.y() + 5, 16, 16, SlateTheme.ACCENT_FILL, SlateTheme.ACCENT_CYAN);
-		SlateTheme.drawCenteredText(graphics, this.font, "MT", x + 8, header.y() + 9, SlateTheme.ACCENT_CYAN);
-		x += 20;
-
-		SlateTheme.drawText(graphics, this.font, Component.translatable("mod.melt_tape.name"), x, cy, SlateTheme.TEXT_PRIMARY);
-		x += this.font.width(Component.translatable("mod.melt_tape.name")) + 8;
-
-		// Compact REC buffer pill
 		MeltTapeConfig cfg = this.controller.config();
-		String recLabel = "● " + cfg.preSeconds + "+" + cfg.postSeconds + "s "
+		String recLabel = cfg.preSeconds + "+" + cfg.postSeconds + "s "
 				+ (cfg.captureHudMode == CaptureHudMode.PRE_HUD ? "PRE" : "HUD");
-		int recW = Math.min(100, this.font.width(recLabel) + 10);
-		this.headerHudToggleRect = new Rect(x, header.y() + 5, recW, 16);
-		if (this.headerHudToggleRect.right() < header.right() - 80) {
-			SlateTheme.drawCard(graphics, x, header.y() + 5, recW, 16, SlateTheme.INPUT_BG, SlateTheme.BORDER_SUBTLE);
-			graphics.fill(x + 4, header.y() + 11, x + 7, header.y() + 14, SlateTheme.DANGER);
-			SlateTheme.drawText(graphics, this.font, SlateTheme.ellipsize(this.font, recLabel.substring(2), recW - 12),
-					x + 10, header.y() + 9, SlateTheme.TEXT_SECONDARY);
-		} else {
-			this.headerHudToggleRect = new Rect(0, 0, 0, 0);
-		}
+		int recW = this.font.width(recLabel) + 12;
+		this.headerHudToggleRect = new Rect(this.headerSettingsRect.x() - recW - 6, y, recW, 12);
 
-		// Right controls: Settings & Close
-		this.headerCloseRect = new Rect(header.right() - 22, header.y() + 5, 16, 16);
-		this.headerSettingsRect = new Rect(this.headerCloseRect.x() - 56, header.y() + 5, 52, 16);
+		boolean hoverRec = this.headerHudToggleRect.contains(mouseX, mouseY);
+		graphics.fill(this.headerHudToggleRect.x() + 2, y + 4, this.headerHudToggleRect.x() + 5, y + 7, SlateTheme.DANGER);
+		graphics.text(this.font, recLabel, this.headerHudToggleRect.x() + 8, y + 2,
+				hoverRec ? 0xFFFFFFFF : 0xBBE2E8F0, true);
 
-		boolean open = this.controller.isSettingsOpen();
-		SlateTheme.drawCard(graphics, this.headerSettingsRect.x(), this.headerSettingsRect.y(),
-				this.headerSettingsRect.width(), 16,
-				open ? SlateTheme.ACCENT_FILL : SlateTheme.SURFACE_BG,
-				open ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
-		SlateTheme.drawCenteredText(graphics, this.font,
-				SlateTheme.ellipsize(this.font, Component.translatable("melt_tape.header.settings"), 46),
-				this.headerSettingsRect.x() + 26, header.y() + 9,
-				open ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_SECONDARY);
+		boolean settingsOpen = this.controller.isSettingsOpen();
+		boolean hoverSet = this.headerSettingsRect.contains(mouseX, mouseY);
+		graphics.text(this.font, "⚙", this.headerSettingsRect.x() + 2, y + 2,
+				settingsOpen ? SlateTheme.ACCENT_CYAN : (hoverSet ? 0xFFFFFFFF : 0xCCCBD5E1), true);
 
 		boolean hoverClose = this.headerCloseRect.contains(mouseX, mouseY);
-		SlateTheme.drawCard(graphics, this.headerCloseRect.x(), this.headerCloseRect.y(), 16, 16,
-				hoverClose ? SlateTheme.SURFACE_HOVER : SlateTheme.SURFACE_BG, SlateTheme.BORDER_SUBTLE);
-		SlateTheme.drawCenteredText(graphics, this.font, "✕",
-				this.headerCloseRect.x() + 8, header.y() + 9,
-				hoverClose ? SlateTheme.DANGER : SlateTheme.TEXT_MUTED);
+		graphics.text(this.font, "✕", this.headerCloseRect.x() + 2, y + 2,
+				hoverClose ? SlateTheme.DANGER : 0xCCCBD5E1, true);
 	}
 
 	@Override
@@ -148,6 +144,9 @@ public final class MeltTapeScreen extends Screen {
 		double my = event.y();
 		int button = event.button();
 
+		if (this.inlineEditor.isActive()) {
+			return this.inlineEditor.mouseClicked(mx, my, button);
+		}
 		if (this.contextMenu.isOpen() && this.contextMenu.mouseClicked(mx, my, button)) {
 			return true;
 		}
@@ -161,7 +160,9 @@ public final class MeltTapeScreen extends Screen {
 				return true;
 			}
 			if (this.headerSettingsRect.contains(mx, my)) {
-				this.controller.setSettingsOpen(!this.controller.isSettingsOpen());
+				boolean next = !this.controller.isSettingsOpen();
+				this.controller.setSettingsOpen(next);
+				this.flipAnimator.trigger(next ? 1 : -1);
 				return true;
 			}
 			if (this.headerHudToggleRect.contains(mx, my)) {
@@ -169,21 +170,24 @@ public final class MeltTapeScreen extends Screen {
 				cfg.captureHudMode = cfg.captureHudMode == CaptureHudMode.POST_HUD
 						? CaptureHudMode.PRE_HUD : CaptureHudMode.POST_HUD;
 				MeltTapeClientMod.configManager().save();
+				JournalSounds.playClick();
 				return true;
 			}
 		}
 
-		if (this.timelinePanel.mouseClicked(mx, my, button, this.layout.timelineRail(), this.controller)) {
+		if (this.timelinePanel.mouseClicked(mx, my, button, this.layout.timelineRail(),
+				this.controller, this.flipAnimator)) {
 			return true;
 		}
 
 		if (this.controller.isSettingsOpen()) {
-			if (this.settingsPanel.mouseClicked(mx, my, button, this, this.controller)) {
+			if (this.settingsPanel.mouseClicked(mx, my, button, this, this.controller, this.flipAnimator)) {
 				return true;
 			}
 		} else {
 			if (this.bookPanel.mouseClicked(mx, my, button, this.layout, this.controller,
-					this.clipPlayer, this.contextMenu, this.font, this.width, this.height)) {
+					this.clipPlayer, this.musicPlayer, this.flipAnimator, this.inlineEditor,
+					this.contextMenu, this.font, this.width, this.height)) {
 				return true;
 			}
 		}
@@ -218,6 +222,9 @@ public final class MeltTapeScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		int key = event.key();
+		if (this.inlineEditor.isActive()) {
+			return this.inlineEditor.keyPressed(key);
+		}
 		if (key == InputConstants.KEY_ESCAPE) {
 			if (this.contextMenu.isOpen()) {
 				this.contextMenu.close();
@@ -227,11 +234,34 @@ public final class MeltTapeScreen extends Screen {
 				this.timelinePanel.unfocusSearch();
 				return true;
 			}
+			if (this.controller.isSettingsOpen()) {
+				this.controller.setSettingsOpen(false);
+				this.flipAnimator.trigger(-1);
+				return true;
+			}
 			onClose();
 			return true;
 		}
 		if (this.timelinePanel.handleKeyPressed(key, this.controller)) {
 			return true;
+		}
+		if (!this.controller.isSettingsOpen()) {
+			if (key == InputConstants.KEY_LEFT) {
+				int before = this.controller.spreadIndex();
+				this.controller.prevSpread();
+				if (this.controller.spreadIndex() != before) {
+					this.flipAnimator.trigger(-1);
+				}
+				return true;
+			}
+			if (key == InputConstants.KEY_RIGHT) {
+				int before = this.controller.spreadIndex();
+				this.controller.nextSpread();
+				if (this.controller.spreadIndex() != before) {
+					this.flipAnimator.trigger(1);
+				}
+				return true;
+			}
 		}
 		if ((event.modifiers() & 2) != 0) {
 			if (key == InputConstants.KEY_Z) {
@@ -248,6 +278,12 @@ public final class MeltTapeScreen extends Screen {
 
 	@Override
 	public boolean charTyped(CharacterEvent event) {
+		if (this.inlineEditor.isActive()) {
+			if (event.isAllowedChatCharacter()) {
+				return this.inlineEditor.charTyped(event.codepointAsString());
+			}
+			return true;
+		}
 		if (this.timelinePanel.isSearchFocused() && event.isAllowedChatCharacter()) {
 			return this.timelinePanel.handleCharTyped(event.codepointAsString(), this.controller);
 		}
@@ -257,7 +293,9 @@ public final class MeltTapeScreen extends Screen {
 	@Override
 	public void removed() {
 		this.controller.saveActiveBook();
+		this.musicPlayer.close();
 		this.clipPlayer.close();
+		JournalSounds.playBookClose();
 		super.removed();
 	}
 

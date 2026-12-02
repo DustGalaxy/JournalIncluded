@@ -132,9 +132,26 @@ public final class SlateTheme {
 		graphics.text(font, text, x, y, color, shadow);
 	}
 
+	public static int withAlpha(int rgbOrArgb, int alpha) {
+		int clamped = Math.max(0, Math.min(255, alpha));
+		return (rgbOrArgb & 0x00FFFFFF) | (clamped << 24);
+	}
+
 	public static void drawCard(GuiGraphicsExtractor graphics, int x, int y, int width, int height, int bgColor, int borderColor) {
 		graphics.fill(x, y, x + width, y + height, bgColor);
 		graphics.outline(x, y, width, height, borderColor);
+	}
+
+	public static void drawGlassCard(
+			GuiGraphicsExtractor graphics,
+			int x,
+			int y,
+			int width,
+			int height,
+			int baseColor,
+			int alpha,
+			int borderColor) {
+		drawCard(graphics, x, y, width, height, withAlpha(baseColor, alpha), borderColor);
 	}
 
 	public static void drawPanel(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
@@ -177,6 +194,19 @@ public final class SlateTheme {
 			BookLayoutCalculator.DraftCLayout layout,
 			BookCoverStyle coverStyle,
 			PaperStyle paperStyle) {
+		drawPhysicalBook(graphics, layout, coverStyle, paperStyle, 0xFFC0392B);
+	}
+
+	/**
+	 * Renders the physical hardcover 2-page book with 3-layer ambient shadow, stitched leather,
+	 * striated page edges, 3D curved spine gutter shading, subtle paper grain, and a silk ribbon bookmark.
+	 */
+	public static void drawPhysicalBook(
+			GuiGraphicsExtractor graphics,
+			BookLayoutCalculator.DraftCLayout layout,
+			BookCoverStyle coverStyle,
+			PaperStyle paperStyle,
+			int ribbonColor) {
 		BookCoverStyle coverSpec = coverStyle != null ? coverStyle : BookCoverStyle.LEATHER;
 		PaperStyle paperSpec = paperStyle != null ? paperStyle : PaperStyle.PARCHMENT;
 
@@ -190,47 +220,159 @@ public final class SlateTheme {
 		int paperBg = paperSpec.paperBg();
 		int paperBorder = paperSpec.borderColor();
 
-		// Drop shadow beneath book cover
-		graphics.fill(cover.x() + 4, cover.y() + 5, cover.right() + 4, cover.bottom() + 5, 0x66000000);
+		// 3-layer ambient drop shadow beneath the floating physical book
+		graphics.fill(cover.x() + 9, cover.y() + 10, cover.right() + 9, cover.bottom() + 10, 0x14000000);
+		graphics.fill(cover.x() + 6, cover.y() + 7, cover.right() + 6, cover.bottom() + 7, 0x28000000);
+		graphics.fill(cover.x() + 3, cover.y() + 4, cover.right() + 3, cover.bottom() + 4, 0x44000000);
 
-		// Outer leather/cloth hardcover
+		// Outer leather/cloth hardcover + top-left bevel / bottom-right shade
 		drawCard(graphics, cover.x(), cover.y(), cover.width(), cover.height(), coverBg, trim);
+		graphics.fill(cover.x() + 1, cover.y() + 1, cover.right() - 1, cover.y() + 2, 0x22FFFFFF);
+		graphics.fill(cover.x() + 1, cover.y() + 1, cover.x() + 2, cover.bottom() - 1, 0x22FFFFFF);
+		graphics.fill(cover.x() + 1, cover.bottom() - 2, cover.right() - 1, cover.bottom() - 1, 0x33000000);
+		graphics.fill(cover.right() - 2, cover.y() + 1, cover.right() - 1, cover.bottom() - 1, 0x33000000);
 
-		// Brass/metallic corner brackets on hardcover
-		int corner = 8;
+		// Dashed trim stitching 3px inside the hardcover
+		int stitchColor = withAlpha(trim, 0x66);
+		for (int sx = cover.x() + 10; sx < cover.right() - 10; sx += 6) {
+			graphics.fill(sx, cover.y() + 3, Math.min(cover.right() - 10, sx + 3), cover.y() + 4, stitchColor);
+			graphics.fill(sx, cover.bottom() - 4, Math.min(cover.right() - 10, sx + 3), cover.bottom() - 3, stitchColor);
+		}
+		for (int sy = cover.y() + 10; sy < cover.bottom() - 10; sy += 6) {
+			graphics.fill(cover.x() + 3, sy, cover.x() + 4, Math.min(cover.bottom() - 10, sy + 3), stitchColor);
+			graphics.fill(cover.right() - 4, sy, cover.right() - 3, Math.min(cover.bottom() - 10, sy + 3), stitchColor);
+		}
+
+		// Metallic corner brackets + 1px inner rivets
+		int corner = 9;
 		graphics.fill(cover.x() + 1, cover.y() + 1, cover.x() + corner, cover.y() + 3, trim);
 		graphics.fill(cover.x() + 1, cover.y() + 1, cover.x() + 3, cover.y() + corner, trim);
+		graphics.fill(cover.x() + 3, cover.y() + 3, cover.x() + 4, cover.y() + 4, 0x99FFFFFF);
+
 		graphics.fill(cover.right() - corner, cover.y() + 1, cover.right() - 1, cover.y() + 3, trim);
 		graphics.fill(cover.right() - 3, cover.y() + 1, cover.right() - 1, cover.y() + corner, trim);
+		graphics.fill(cover.right() - 4, cover.y() + 3, cover.right() - 3, cover.y() + 4, 0x99FFFFFF);
+
 		graphics.fill(cover.x() + 1, cover.bottom() - 3, cover.x() + corner, cover.bottom() - 1, trim);
 		graphics.fill(cover.x() + 1, cover.bottom() - corner, cover.x() + 3, cover.bottom() - 1, trim);
+		graphics.fill(cover.x() + 3, cover.bottom() - 4, cover.x() + 4, cover.bottom() - 3, 0x99FFFFFF);
+
 		graphics.fill(cover.right() - corner, cover.bottom() - 3, cover.right() - 1, cover.bottom() - 1, trim);
 		graphics.fill(cover.right() - 3, cover.bottom() - corner, cover.right() - 1, cover.bottom() - 1, trim);
+		graphics.fill(cover.right() - 4, cover.bottom() - 4, cover.right() - 3, cover.bottom() - 3, 0x99FFFFFF);
 
-		// Stacked page edges on left & right
-		graphics.fill(left.x() - 4, left.y() + 2, left.x(), left.bottom() - 1, paperSpec.edge2());
-		graphics.fill(left.x() - 2, left.y() + 1, left.x(), left.bottom(), paperSpec.edge1());
-		graphics.fill(right.right(), right.y() + 2, right.right() + 4, right.bottom() - 1, paperSpec.edge2());
-		graphics.fill(right.right(), right.y() + 1, right.right() + 2, right.bottom(), paperSpec.edge1());
+		// Embossed spine end-caps at top and bottom
+		graphics.fill(spine.x() - 1, cover.y() + 1, spine.right() + 1, cover.y() + 5, trim);
+		graphics.fill(spine.x() - 1, cover.bottom() - 5, spine.right() + 1, cover.bottom() - 1, trim);
+
+		// Striated 3D stacked page edges on left & right (alternating vertical leaf lines)
+		for (int i = 0; i < 4; i++) {
+			int leafColor = (i % 2 == 0) ? paperSpec.edge1() : paperSpec.edge2();
+			int insetY = 3 - i;
+			graphics.fill(left.x() - 4 + i, left.y() + insetY, left.x() - 3 + i, left.bottom() - insetY, leafColor);
+			graphics.fill(right.right() + 3 - i, right.y() + insetY, right.right() + 4 - i, right.bottom() - insetY, leafColor);
+		}
 
 		// Left and right paper surfaces
 		drawCard(graphics, left.x(), left.y(), left.width(), left.height(), paperBg, paperBorder);
 		drawCard(graphics, right.x(), right.y(), right.width(), right.height(), paperBg, paperBorder);
 
-		// Paper pattern (dots, grid, or ruled lines)
-		int patternColor = (paperBorder & 0x00FFFFFF) | 0x55000000;
+		// Soft organic paper edge vignette
+		int edgeShade = withAlpha(paperBorder, 0x35);
+		graphics.outline(left.x() + 1, left.y() + 1, left.width() - 2, left.height() - 2, edgeShade);
+		graphics.outline(right.x() + 1, right.y() + 1, right.width() - 2, right.height() - 2, edgeShade);
+
+		// Paper pattern (dots, grid, or ruled lines) + deterministic subtle grain
+		int patternColor = withAlpha(paperBorder, 0x55);
 		drawPaperPattern(graphics, left, paperSpec.pattern(), patternColor);
 		drawPaperPattern(graphics, right, paperSpec.pattern(), patternColor);
+		drawPaperGrain(graphics, left, paperBorder);
+		drawPaperGrain(graphics, right, paperBorder);
+
+		// Curved 3D page gutter shading + specular crest near center spine
+		drawCurvedPageGutter(graphics, left, right, paperSpec.isLight());
 
 		// Center spine crease & binding stitches
 		graphics.fill(spine.x(), spine.y(), spine.right(), spine.bottom(), paperBg);
 		int midX = spine.x() + spine.width() / 2;
-		graphics.fill(spine.x(), spine.y(), spine.right(), spine.bottom(), 0x22000000);
-		graphics.fill(midX - 2, spine.y(), midX + 2, spine.bottom(), 0x38000000);
-		graphics.fill(midX - 1, spine.y(), midX + 1, spine.bottom(), 0x55000000);
+		graphics.fill(spine.x(), spine.y(), spine.right(), spine.bottom(), 0x26000000);
+		graphics.fill(midX - 2, spine.y(), midX + 2, spine.bottom(), 0x3C000000);
+		graphics.fill(midX - 1, spine.y(), midX + 1, spine.bottom(), 0x5A000000);
 		for (int sy = spine.y() + 16; sy < spine.bottom() - 10; sy += 24) {
 			graphics.fill(midX - 3, sy, midX + 3, sy + 1, paperBorder);
 		}
+
+		// Hanging silk bookmark ribbon emerging from bottom of center spine
+		drawSilkBookmarkRibbon(graphics, midX, cover.bottom() - 2, ribbonColor);
+	}
+
+	private static void drawCurvedPageGutter(
+			GuiGraphicsExtractor graphics,
+			BookLayoutCalculator.Rect left,
+			BookLayoutCalculator.Rect right,
+			boolean isLightPaper) {
+		int crestAlpha = isLightPaper ? 0x18 : 0x10;
+		int crestColor = crestAlpha << 24 | 0x00FFFFFF;
+		int crestStartL = Math.max(left.x() + 2, left.right() - 18);
+		int crestEndL = Math.max(left.x() + 2, left.right() - 14);
+		if (crestEndL > crestStartL) {
+			graphics.fill(crestStartL, left.y() + 1, crestEndL, left.bottom() - 1, crestColor);
+		}
+		int crestStartR = Math.min(right.right() - 2, right.x() + 14);
+		int crestEndR = Math.min(right.right() - 2, right.x() + 18);
+		if (crestEndR > crestStartR) {
+			graphics.fill(crestStartR, right.y() + 1, crestEndR, right.bottom() - 1, crestColor);
+		}
+
+		int[] alphas = {0x34, 0x28, 0x1E, 0x14, 0x0C, 0x06};
+		int bandW = 2;
+		for (int i = 0; i < alphas.length; i++) {
+			int color = alphas[i] << 24;
+			int lx1 = left.right() - i * bandW;
+			int lx0 = Math.max(left.x() + 1, lx1 - bandW);
+			if (lx1 > lx0) {
+				graphics.fill(lx0, left.y() + 1, lx1, left.bottom() - 1, color);
+			}
+			int rx0 = right.x() + i * bandW;
+			int rx1 = Math.min(right.right() - 1, rx0 + bandW);
+			if (rx1 > rx0) {
+				graphics.fill(rx0, right.y() + 1, rx1, right.bottom() - 1, color);
+			}
+		}
+	}
+
+	private static void drawPaperGrain(GuiGraphicsExtractor graphics, BookLayoutCalculator.Rect page, int borderColor) {
+		int speckDark = withAlpha(borderColor, 0x12);
+		int speckLight = 0x0EFFFFFF;
+		for (int py = page.y() + 7; py < page.bottom() - 6; py += 11) {
+			for (int px = page.x() + 7; px < page.right() - 6; px += 13) {
+				int hash = (px * 73856093) ^ (py * 19349663);
+				if ((hash & 7) == 0) {
+					graphics.fill(px, py, px + 1, py + 1, speckDark);
+				} else if ((hash & 15) == 5) {
+					graphics.fill(px, py, px + 1, py + 1, speckLight);
+				}
+			}
+		}
+	}
+
+	private static void drawSilkBookmarkRibbon(
+			GuiGraphicsExtractor graphics,
+			int centerX,
+			int topY,
+			int ribbonColor) {
+		int bodyColor = ribbonColor | 0xFF000000;
+		int halfW = 4;
+		int len = 13;
+		// Soft drop shadow behind ribbon
+		graphics.fill(centerX - halfW + 1, topY + 1, centerX + halfW + 2, topY + len - 2, 0x44000000);
+		// Main silk ribbon body
+		graphics.fill(centerX - halfW, topY, centerX + halfW, topY + len - 3, bodyColor);
+		// Swallowtail V-notch tips
+		graphics.fill(centerX - halfW, topY + len - 3, centerX - 1, topY + len, bodyColor);
+		graphics.fill(centerX + 1, topY + len - 3, centerX + halfW, topY + len, bodyColor);
+		// Subtle center sheen
+		graphics.fill(centerX - 1, topY, centerX, topY + len - 4, 0x33FFFFFF);
 	}
 
 	private static void drawPaperPattern(

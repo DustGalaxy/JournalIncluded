@@ -73,6 +73,29 @@ class CaptureSessionCoordinatorTest {
 
 			List<ScrapbookEntryMetadata> all = library.listAllEntries();
 			assertEquals(2, all.size());
+
+			// Auto-moment tags persist on saved clips and clearBuffer() resets ring buffer
+			CaptureSessionCoordinator.CaptureContext autoCtx = new CaptureSessionCoordinator.CaptureContext(
+					new WorldSource("sp_test", "Тест Мир", false, ""),
+					"minecraft:overworld",
+					"minecraft:meadow",
+					"Тест Мир",
+					List.of("auto", "clutch"));
+			assertTrue(coordinator.submitRawFrameForBuffer(
+					abgr, 32, 24, 4_000L, cfg, autoCtx, null));
+			CompletableFuture<CaptureSessionCoordinator.SavedMediaResult> autoFuture = new CompletableFuture<>();
+			coordinator.triggerInstantClip(4_000L, 0, cfg.targetFps, autoCtx, autoFuture::complete);
+			CaptureSessionCoordinator.SavedMediaResult autoResult = autoFuture.get(5, TimeUnit.SECONDS);
+			ScrapbookEntryMetadata autoMeta = library.listAllEntries().stream()
+					.filter(m -> autoResult.entryId().equals(m.id))
+					.findFirst()
+					.orElseThrow();
+			assertTrue(autoMeta.tags.contains("auto"));
+			assertTrue(autoMeta.tags.contains("clutch"));
+
+			assertTrue(coordinator.bufferedFrameCount() > 0);
+			coordinator.clearBuffer();
+			assertEquals(0, coordinator.bufferedFrameCount());
 		}
 	}
 }

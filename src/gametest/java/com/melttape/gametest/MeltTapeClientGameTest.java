@@ -107,11 +107,10 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			context.waitTicks(3);
 			captureClean(context, input, guiScale, "03-melttape-light-ui-night-folio");
 
-			// 4. Open Settings panel in header
-			int settingsX = layout.header().right() - 48;
-			int settingsY = layout.header().y() + 12;
-			clickGui(input, guiScale, settingsX, settingsY);
-			context.waitTicks(2);
+			// 4. Open Settings spread inside the physical journal
+			Rect settingsBtn = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen()).settingsBtnRect());
+			clickGui(input, guiScale, settingsBtn.x() + settingsBtn.width() / 2, settingsBtn.y() + settingsBtn.height() / 2);
+			context.waitTicks(6);
 			captureClean(context, input, guiScale, "04-melttape-settings");
 
 		} catch (Exception ex) {

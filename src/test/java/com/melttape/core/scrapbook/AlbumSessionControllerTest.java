@@ -78,7 +78,62 @@ class AlbumSessionControllerTest {
 		controller.addSpread();
 		assertEquals(4, controller.activeBook().pageCount());
 		assertFalse(controller.stories().size() > 0);
-		controller.createStory("Season 1");
+		var story = controller.createStory("Season 1");
 		assertEquals(1, controller.stories().size());
+
+		// Inline rename entry, story, widget text & PiP title
+		controller.renameSelectedEntry("Dragon Takedown");
+		assertEquals("Dragon Takedown", controller.selectedEntry().orElseThrow().title);
+
+		controller.renameStory(story.id, "The End Arc");
+		assertEquals("The End Arc", controller.stories().get(0).title);
+
+		controller.addWidget(0, new CanvasWidget(
+				"pip_1", "pip_note", 0.2, 0.2, 0.4, 0.3, 0.0f, 2, "",
+				Map.of("kind", "book", "title", "Old", "text", "Old body")));
+		controller.updatePipNoteTitle(0, "pip_1", "New Title");
+		controller.updateWidgetText(0, "pip_1", "New body");
+		CanvasWidget updatedPip = controller.activeBook().page(0).widgets.stream()
+				.filter(w -> "pip_1".equals(w.id))
+				.findFirst()
+				.orElseThrow();
+		assertEquals("New Title", updatedPip.properties.get("title"));
+		assertEquals("New body", updatedPip.properties.get("text"));
+
+		// Corner resize math anchors opposite edges and clamps minimum size
+		var tl = AlbumSessionController.calculateCornerResize(0.20, 0.20, 0.40, 0.30, 0.10, 0.05, true, true);
+		assertEquals(0.30, tl.x(), 0.0001);
+		assertEquals(0.25, tl.y(), 0.0001);
+		assertEquals(0.30, tl.width(), 0.0001);
+		assertEquals(0.25, tl.height(), 0.0001);
+
+		var tr = AlbumSessionController.calculateCornerResize(0.20, 0.20, 0.40, 0.30, 0.10, -0.05, false, true);
+		assertEquals(0.20, tr.x(), 0.0001);
+		assertEquals(0.15, tr.y(), 0.0001);
+		assertEquals(0.50, tr.width(), 0.0001);
+		assertEquals(0.35, tr.height(), 0.0001);
+
+		var bl = AlbumSessionController.calculateCornerResize(0.20, 0.20, 0.40, 0.30, -0.05, 0.10, true, false);
+		assertEquals(0.15, bl.x(), 0.0001);
+		assertEquals(0.20, bl.y(), 0.0001);
+		assertEquals(0.45, bl.width(), 0.0001);
+		assertEquals(0.40, bl.height(), 0.0001);
+
+		var br = AlbumSessionController.calculateCornerResize(0.20, 0.20, 0.40, 0.30, -0.50, -0.50, false, false);
+		assertEquals(0.20, br.x(), 0.0001);
+		assertEquals(0.20, br.y(), 0.0001);
+		assertEquals(AlbumSessionController.MIN_WIDGET_WIDTH, br.width(), 0.0001);
+		assertEquals(AlbumSessionController.MIN_WIDGET_HEIGHT, br.height(), 0.0001);
+
+		controller.resizeWidgetBounds(0, "pip_1", tl.x(), tl.y(), tl.width(), tl.height());
+		controller.commitCurrentGesture();
+		CanvasWidget resized = controller.activeBook().page(0).widgets.stream()
+				.filter(w -> "pip_1".equals(w.id))
+				.findFirst()
+				.orElseThrow();
+		assertEquals(0.30, resized.x, 0.0001);
+		assertEquals(0.25, resized.y, 0.0001);
+		assertEquals(0.30, resized.width, 0.0001);
+		assertEquals(0.25, resized.height, 0.0001);
 	}
 }

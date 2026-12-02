@@ -14,6 +14,7 @@ import java.util.List;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -111,6 +112,13 @@ public final class MeltTapeClientMod implements ClientModInitializer {
 			}
 			while (toggleSpyglassKey.consumeClick()) {
 				capture.toggleSpyglassCamera(client);
+			}
+		});
+
+		ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> {
+			ClientCaptureController capture = ClientCaptureController.instance();
+			if (capture != null) {
+				capture.onWorldChanged();
 			}
 		});
 
