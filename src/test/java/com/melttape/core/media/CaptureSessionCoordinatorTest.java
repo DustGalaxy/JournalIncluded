@@ -96,6 +96,22 @@ class CaptureSessionCoordinatorTest {
 			assertTrue(coordinator.bufferedFrameCount() > 0);
 			coordinator.clearBuffer();
 			assertEquals(0, coordinator.bufferedFrameCount());
+
+			CompletableFuture<CaptureSessionCoordinator.SavedMediaResult> deadlineFuture = new CompletableFuture<>();
+			assertTrue(coordinator.submitRawFrameForBuffer(
+					abgr, 32, 24, 5_000L, cfg, context, null));
+			long waitUntil = System.currentTimeMillis() + 2_000L;
+			while (coordinator.bufferedFrameCount() == 0 && System.currentTimeMillis() < waitUntil) {
+				Thread.sleep(10L);
+			}
+			assertTrue(coordinator.bufferedFrameCount() > 0);
+			coordinator.triggerInstantClip(5_000L, 1, cfg.targetFps, context, deadlineFuture::complete);
+			assertTrue(coordinator.remainingPostRollMs(5_200L) > 0L);
+			coordinator.tickPostRollDeadline(10_000L);
+			assertEquals(0L, coordinator.remainingPostRollMs(10_000L));
+			CaptureSessionCoordinator.SavedMediaResult deadlineResult = deadlineFuture.get(5, TimeUnit.SECONDS);
+			assertEquals(EntryKind.CLIP, deadlineResult.kind());
+			assertEquals(4, library.listAllEntries().size());
 		}
 	}
 }

@@ -60,6 +60,7 @@ public final class ClipRingBuffer {
 		if (this.activeCapture != null) {
 			finalizeActiveCapture();
 		}
+		evictPreRoll(triggerTimestampMs);
 		List<VideoFrame> snapshot = new ArrayList<>(this.preRoll);
 		if (postDurationMs == 0L) {
 			this.completedCaptures.addLast(List.copyOf(snapshot));

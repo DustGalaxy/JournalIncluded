@@ -16,8 +16,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -40,6 +42,7 @@ public final class TimelineRailPanel {
 	private boolean searchFocused = false;
 	private int scrollOffset = 0;
 	private String hoveredEntryId = "";
+	private String lastSelectedForScroll = "";
 
 	private Rect searchTriggerRect = new Rect(0, 0, 0, 0);
 	private Rect favBtnRect = new Rect(0, 0, 0, 0);
@@ -55,8 +58,18 @@ public final class TimelineRailPanel {
 		return this.searchFocused;
 	}
 
-	public void unfocusSearch() {
-		this.searchFocused = false;
+	public void unfocusSearch(Screen owner) {
+		setSearchFocused(owner, false);
+	}
+
+	private void setSearchFocused(Screen owner, boolean focused) {
+		if (this.searchFocused != focused) {
+			this.searchFocused = focused;
+			Minecraft mc = Minecraft.getInstance();
+			if (mc != null && owner != null) {
+				mc.onTextInputFocusChange(owner, focused);
+			}
+		}
 	}
 
 	public void render(
@@ -126,12 +139,24 @@ public final class TimelineRailPanel {
 
 		int visibleCount = Math.min(entries.size(), MAX_VISIBLE_DOTS);
 		int maxScroll = Math.max(0, entries.size() - visibleCount);
+		String selectedId = controller.selectedEntry().map(e -> e.id).orElse("");
+		if (!Objects.equals(selectedId, this.lastSelectedForScroll)) {
+			this.lastSelectedForScroll = selectedId;
+			int selIdx = indexOfEntry(entries, selectedId);
+			if (selIdx >= 0) {
+				if (selIdx < this.scrollOffset) {
+					this.scrollOffset = selIdx;
+				} else if (selIdx >= this.scrollOffset + visibleCount) {
+					this.scrollOffset = Math.max(0, selIdx - visibleCount + 1);
+				}
+			}
+		}
 		this.scrollOffset = Math.max(0, Math.min(this.scrollOffset, maxScroll));
 
 		boolean showScrollArrows = entries.size() > visibleCount;
 		int arrowSpace = showScrollArrows ? 14 : 0;
-		int nodesAreaX0 = trackX0 + arrowSpace + 8;
-		int nodesAreaX1 = trackX1 - arrowSpace - 8;
+		int nodesAreaX0 = trackX0 + arrowSpace + 12;
+		int nodesAreaX1 = trackX1 - arrowSpace - 12;
 		int nodesAreaW = Math.max(32, nodesAreaX1 - nodesAreaX0);
 
 		if (showScrollArrows) {
@@ -143,23 +168,22 @@ public final class TimelineRailPanel {
 					this.scrollOffset < maxScroll ? 0xFFE2E8F0 : 0x4494A3B8, true);
 		}
 
-		// Graceful spacing: center compactly when few entries, spread across full width when many
-		int spanW = visibleCount <= 1 ? 0 : Math.min(nodesAreaW, (visibleCount - 1) * 56);
-		int startX = nodesAreaX0 + (nodesAreaW - spanW) / 2;
+		// Anchor nodes from the left start of the track so the first moment sits at the beginning
+		int step = visibleCount <= 1 ? 0 : Math.min(58, nodesAreaW / (visibleCount - 1));
+		int startX = nodesAreaX0;
 
-		// Luminous horizontal track line
-		int lineLeft = Math.min(nodesAreaX0, startX - 18);
-		int lineRight = Math.max(nodesAreaX1, startX + spanW + 18);
+		// Full horizontal track line
+		int lineLeft = trackX0 + arrowSpace;
+		int lineRight = trackX1 - arrowSpace;
 		graphics.fill(lineLeft, lineY + 1, lineRight, lineY + 2, 0x33000000);
 		graphics.fill(lineLeft, lineY, lineRight, lineY + 1, 0x55FFFFFF);
 
-		String selectedId = controller.selectedEntry().map(e -> e.id).orElse("");
 		String activeHover = "";
 
 		// First pass: compute node positions & check hover
 		int[] nodeXs = new int[visibleCount];
 		for (int i = 0; i < visibleCount; i++) {
-			int nx = visibleCount == 1 ? startX : startX + (int) Math.round((double) i * spanW / (visibleCount - 1));
+			int nx = startX + i * step;
 			nodeXs[i] = nx;
 			ScrapbookEntryMetadata entry = entries.get(this.scrollOffset + i);
 			Rect hitRect = new Rect(nx - 12, lineY - 8, 24, 22);
@@ -343,11 +367,12 @@ public final class TimelineRailPanel {
 			double mouseY,
 			int button,
 			Rect rail,
+			Screen owner,
 			AlbumSessionController controller,
 			PageFlipAnimator flipAnimator) {
 		boolean inZone = rail.contains(mouseX, mouseY) || this.fanBounds.contains(mouseX, mouseY);
 		if (!inZone) {
-			this.searchFocused = false;
+			setSearchFocused(owner, false);
 			return false;
 		}
 		if (button != InputConstants.MOUSE_BUTTON_LEFT) {
@@ -364,11 +389,11 @@ public final class TimelineRailPanel {
 		}
 
 		if (this.searchTriggerRect.contains(mouseX, mouseY)) {
-			this.searchFocused = true;
+			setSearchFocused(owner, true);
 			JournalSounds.playClick();
 			return true;
 		}
-		this.searchFocused = false;
+		setSearchFocused(owner, false);
 
 		if (this.favBtnRect.contains(mouseX, mouseY)) {
 			controller.toggleFavoritesOnly();
@@ -432,7 +457,7 @@ public final class TimelineRailPanel {
 		return true;
 	}
 
-	public boolean handleKeyPressed(int keyCode, AlbumSessionController controller) {
+	public boolean handleKeyPressed(int keyCode, AlbumSessionController controller, Screen owner) {
 		if (!this.searchFocused) {
 			return false;
 		}
@@ -444,7 +469,7 @@ public final class TimelineRailPanel {
 			return true;
 		}
 		if (keyCode == InputConstants.KEY_ESCAPE || keyCode == InputConstants.KEY_RETURN) {
-			this.searchFocused = false;
+			setSearchFocused(owner, false);
 			return true;
 		}
 		return true;

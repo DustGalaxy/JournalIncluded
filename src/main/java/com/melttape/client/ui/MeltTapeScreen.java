@@ -20,6 +20,7 @@ import com.melttape.core.scrapbook.BookLayoutCalculator.DraftCLayout;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.storage.CrossInstanceLibrary;
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
@@ -176,7 +177,7 @@ public final class MeltTapeScreen extends Screen {
 		}
 
 		if (this.timelinePanel.mouseClicked(mx, my, button, this.layout.timelineRail(),
-				this.controller, this.flipAnimator)) {
+				this, this.controller, this.flipAnimator)) {
 			return true;
 		}
 
@@ -185,7 +186,7 @@ public final class MeltTapeScreen extends Screen {
 				return true;
 			}
 		} else {
-			if (this.bookPanel.mouseClicked(mx, my, button, this.layout, this.controller,
+			if (this.bookPanel.mouseClicked(mx, my, button, doubleClick, this, this.layout, this.controller,
 					this.clipPlayer, this.musicPlayer, this.flipAnimator, this.inlineEditor,
 					this.contextMenu, this.font, this.width, this.height)) {
 				return true;
@@ -223,15 +224,19 @@ public final class MeltTapeScreen extends Screen {
 	public boolean keyPressed(KeyEvent event) {
 		int key = event.key();
 		if (this.inlineEditor.isActive()) {
-			return this.inlineEditor.keyPressed(key);
+			return this.inlineEditor.keyPressed(event);
 		}
 		if (key == InputConstants.KEY_ESCAPE) {
+			if (this.bookPanel.isStickerPickerOpen()) {
+				this.bookPanel.closeStickerPicker();
+				return true;
+			}
 			if (this.contextMenu.isOpen()) {
 				this.contextMenu.close();
 				return true;
 			}
 			if (this.timelinePanel.isSearchFocused()) {
-				this.timelinePanel.unfocusSearch();
+				this.timelinePanel.unfocusSearch(this);
 				return true;
 			}
 			if (this.controller.isSettingsOpen()) {
@@ -242,7 +247,7 @@ public final class MeltTapeScreen extends Screen {
 			onClose();
 			return true;
 		}
-		if (this.timelinePanel.handleKeyPressed(key, this.controller)) {
+		if (this.timelinePanel.handleKeyPressed(key, this.controller, this)) {
 			return true;
 		}
 		if (!this.controller.isSettingsOpen()) {
@@ -292,6 +297,11 @@ public final class MeltTapeScreen extends Screen {
 
 	@Override
 	public void removed() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc != null) {
+			mc.onTextInputFocusChange(this, false);
+		}
+		this.inlineEditor.close();
 		this.controller.saveActiveBook();
 		this.musicPlayer.close();
 		this.clipPlayer.close();

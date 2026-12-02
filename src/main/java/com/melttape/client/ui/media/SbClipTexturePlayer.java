@@ -78,15 +78,23 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 	private String activeEntryId = "";
 
 	public static String mediaKey(ScrapbookEntryMetadata entry, CanvasWidget widget) {
-		if (entry == null || entry.id == null || entry.id.isBlank()) {
+		String targetEntryId = widget != null && widget.properties != null
+				? widget.properties.getOrDefault("entryId", "")
+				: "";
+		if (targetEntryId.isBlank() && entry != null && entry.id != null) {
+			targetEntryId = entry.id;
+		}
+		if (targetEntryId.isBlank()) {
 			return "";
 		}
 		String widgetMedia = widget != null && widget.properties != null
 				? widget.properties.getOrDefault("media", "")
 				: "";
 		String fileName = !widgetMedia.isBlank() ? widgetMedia
-				: (!entry.mediaFileName.isBlank() ? entry.mediaFileName : entry.thumbnailFileName);
-		return entry.id + "/" + fileName;
+				: (entry != null && !entry.mediaFileName.isBlank()
+						? entry.mediaFileName
+						: (entry != null ? entry.thumbnailFileName : ""));
+		return fileName.isBlank() ? "" : targetEntryId + "/" + fileName;
 	}
 
 	public void syncActiveEntry(String entryId) {
@@ -241,13 +249,21 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		this.slots.put(key, slot);
 
 		try {
-			Path entryDir = library.entryDirectory(entry.id);
+			String targetEntryId = widget != null && widget.properties != null
+					? widget.properties.getOrDefault("entryId", "")
+					: "";
+			if (targetEntryId.isBlank()) {
+				targetEntryId = entry.id;
+			}
+			Path entryDir = library.entryDirectory(targetEntryId);
 			String widgetMedia = widget != null && widget.properties != null
 					? widget.properties.getOrDefault("media", "")
 					: "";
 			String mediaName = !widgetMedia.isBlank() ? widgetMedia : entry.mediaFileName;
 
-			if ((entry.kind == EntryKind.CLIP || mediaName.endsWith(".sbclip")) && !mediaName.isBlank()) {
+			boolean looksLikeClip = mediaName.endsWith(".sbclip")
+					|| ("clip".equals(widget != null ? widget.typeId : "") && !mediaName.endsWith(".png"));
+			if (looksLikeClip && !mediaName.isBlank()) {
 				Path clipPath = entryDir.resolve(mediaName);
 				if (Files.isRegularFile(clipPath)) {
 					slot.clipReader = new SbClipCodec.SbClipReader(clipPath);

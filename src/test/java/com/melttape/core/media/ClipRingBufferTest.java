@@ -66,6 +66,15 @@ class ClipRingBufferTest {
 		buffer.clear();
 		assertEquals(0, buffer.frameCount());
 		assertEquals(0L, buffer.estimatedMemoryBytes());
+
+		ClipRingBuffer staleBuffer = new ClipRingBuffer(10_000L, 50, 64L * 1024L * 1024L);
+		staleBuffer.pushFrame(frame(1_000L, 4));
+		staleBuffer.startCapture(25_000L, 5_000L);
+		staleBuffer.pushFrame(frame(26_000L, 4));
+		staleBuffer.finishCaptureNow();
+		var captured = staleBuffer.pollCompletedCapture().orElseThrow();
+		assertEquals(1, captured.size());
+		assertEquals(26_000L, captured.get(0).timestampMs());
 	}
 
 	private static VideoFrame frame(long ts, int byteSize) {

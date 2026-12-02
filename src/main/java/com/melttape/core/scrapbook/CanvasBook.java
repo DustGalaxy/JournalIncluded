@@ -107,6 +107,31 @@ public final class CanvasBook {
 		return true;
 	}
 
+	public boolean sendToBack(int pageIndex, String widgetId) {
+		if (widgetId == null || widgetId.isBlank()) {
+			return false;
+		}
+		ScrapbookPage target = page(pageIndex);
+		int foundIndex = -1;
+		int minZ = 0;
+		for (int i = 0; i < target.widgets.size(); i++) {
+			CanvasWidget w = target.widgets.get(i);
+			if (i == 0 || w.zIndex < minZ) {
+				minZ = w.zIndex;
+			}
+			if (Objects.equals(w.id, widgetId)) {
+				foundIndex = i;
+			}
+		}
+		if (foundIndex < 0) {
+			return false;
+		}
+		CanvasWidget widget = target.widgets.remove(foundIndex);
+		widget.zIndex = minZ - 1;
+		target.widgets.add(0, widget);
+		return true;
+	}
+
 	public void addStroke(int pageIndex, DrawStroke stroke) {
 		Objects.requireNonNull(stroke, "stroke must not be null");
 		ScrapbookPage target = page(pageIndex);

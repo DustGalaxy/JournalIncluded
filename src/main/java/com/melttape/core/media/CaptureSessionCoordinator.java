@@ -81,6 +81,7 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 
 	private ClipRingBuffer ringBuffer;
 	private long lastCaptureTimestampMs = Long.MIN_VALUE;
+	private long postRollDeadlineMs = Long.MAX_VALUE;
 	private int configuredPreSeconds;
 	private int configuredFps;
 	private PendingClipRequest pendingClipRequest;
@@ -141,6 +142,7 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 			this.configuredPreSeconds = config.preSeconds;
 			this.configuredFps = config.targetFps;
 			this.ringBuffer = createRingBuffer(config, this.maxMemoryBytes);
+			this.postRollDeadlineMs = Long.MAX_VALUE;
 			synchronized (this.clipStateLock) {
 				this.pendingClipRequest = null;
 			}
@@ -162,8 +164,28 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 	public synchronized void clearBuffer() {
 		this.ringBuffer.clear();
 		this.lastCaptureTimestampMs = Long.MIN_VALUE;
+		this.postRollDeadlineMs = Long.MAX_VALUE;
 		synchronized (this.clipStateLock) {
 			this.pendingClipRequest = null;
+		}
+	}
+
+	public synchronized long remainingPostRollMs(long nowMs) {
+		if (!this.ringBuffer.isCapturingPostRoll() || this.postRollDeadlineMs == Long.MAX_VALUE) {
+			return 0L;
+		}
+		return Math.max(0L, this.postRollDeadlineMs - nowMs);
+	}
+
+	public void tickPostRollDeadline(long nowMs) {
+		boolean expired;
+		synchronized (this) {
+			expired = this.ringBuffer.isCapturingPostRoll()
+					&& this.postRollDeadlineMs != Long.MAX_VALUE
+					&& nowMs >= this.postRollDeadlineMs;
+		}
+		if (expired) {
+			flushPendingClip(nowMs);
 		}
 	}
 
@@ -205,6 +227,7 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 					this.ringBuffer.pushFrame(frame);
 					completed = this.ringBuffer.pollCompletedCapture();
 					if (completed.isPresent()) {
+						this.postRollDeadlineMs = Long.MAX_VALUE;
 						synchronized (this.clipStateLock) {
 							request = this.pendingClipRequest;
 							this.pendingClipRequest = null;
@@ -244,9 +267,12 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 			this.ringBuffer.startCapture(nowMs, postDurationMs);
 			immediate = this.ringBuffer.pollCompletedCapture();
 			if (immediate.isEmpty()) {
+				this.postRollDeadlineMs = nowMs + postDurationMs;
 				synchronized (this.clipStateLock) {
 					this.pendingClipRequest = new PendingClipRequest(context, onClipSaved, targetFps);
 				}
+			} else {
+				this.postRollDeadlineMs = Long.MAX_VALUE;
 			}
 		}
 
@@ -267,6 +293,7 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 		PendingClipRequest request = null;
 		synchronized (this) {
 			this.ringBuffer.finishCaptureNow();
+			this.postRollDeadlineMs = Long.MAX_VALUE;
 			completed = this.ringBuffer.pollCompletedCapture();
 			if (completed.isPresent()) {
 				synchronized (this.clipStateLock) {

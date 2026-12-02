@@ -41,6 +41,7 @@ public final class ClientCaptureController {
 	private CrossInstanceLibrary library;
 	private CaptureSessionCoordinator coordinator;
 	private boolean wasScoping = false;
+	private long lastCountdownSecond = -1L;
 
 	public ClientCaptureController(ConfigManager configManager) {
 		this.configManager = configManager;
@@ -141,9 +142,23 @@ public final class ClientCaptureController {
 	public void onClientTick(Minecraft client) {
 		if (client == null || client.player == null || client.level == null) {
 			this.wasScoping = false;
+			this.lastCountdownSecond = -1L;
 			this.autoMomentDetector.reset();
 			return;
 		}
+		long nowMs = System.currentTimeMillis();
+		this.coordinator.tickPostRollDeadline(nowMs);
+		long remainingMs = this.coordinator.remainingPostRollMs(nowMs);
+		if (remainingMs > 0L) {
+			long sec = (remainingMs + 999L) / 1000L;
+			if (sec != this.lastCountdownSecond) {
+				this.lastCountdownSecond = sec;
+				client.player.sendOverlayMessage(Component.translatable("melt_tape.toast.clip_recording", sec));
+			}
+		} else {
+			this.lastCountdownSecond = -1L;
+		}
+
 		MeltTapeConfig cfg = this.configManager.config();
 		boolean scoping = cfg.spyglassCameraEnabled && client.player.isScoping();
 		if (scoping && !this.wasScoping) {
@@ -153,7 +168,7 @@ public final class ClientCaptureController {
 
 		String dim = client.level.dimension().identifier().toString();
 		Optional<AutoMomentDetector.MomentReason> detected = this.autoMomentDetector.evaluateTick(
-				System.currentTimeMillis(),
+				nowMs,
 				client.player.getHealth(),
 				client.player.isAlive(),
 				dim,

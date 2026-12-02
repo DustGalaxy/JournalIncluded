@@ -135,5 +135,46 @@ class AlbumSessionControllerTest {
 		assertEquals(0.25, resized.y, 0.0001);
 		assertEquals(0.30, resized.width, 0.0001);
 		assertEquals(0.25, resized.height, 0.0001);
+
+		// Oldest entry first on timeline, caption update, z-order, cross-page transfer, story grouping, delete
+		assertEquals("entry_1", controller.filteredEntries().get(0).id);
+
+		controller.updateWidgetCaption(0, "pip_1", "New Dragon Caption");
+		CanvasWidget captioned = controller.activeBook().page(0).widgets.stream()
+				.filter(w -> "pip_1".equals(w.id))
+				.findFirst()
+				.orElseThrow();
+		assertEquals("New Dragon Caption", captioned.properties.get("caption"));
+
+		CanvasWidget second = new CanvasWidget();
+		second.id = "note_2";
+		second.typeId = "melt_tape:text_note";
+		second.zIndex = 5;
+		controller.activeBook().addWidget(0, second);
+		controller.sendWidgetToBack(0, "note_2");
+		int backZ = controller.activeBook().page(0).widgets.stream()
+				.filter(w -> "note_2".equals(w.id)).findFirst().orElseThrow().zIndex;
+		controller.bringWidgetToFront(0, "note_2");
+		int frontZ = controller.activeBook().page(0).widgets.stream()
+				.filter(w -> "note_2".equals(w.id)).findFirst().orElseThrow().zIndex;
+		assertEquals(true, frontZ > backZ);
+
+		assertEquals(true, controller.transferWidgetToPage(0, 1, "note_2", 0.4, 0.5));
+		assertEquals(false, controller.activeBook().page(0).widgets.stream().anyMatch(w -> "note_2".equals(w.id)));
+		CanvasWidget moved = controller.activeBook().page(1).widgets.stream()
+				.filter(w -> "note_2".equals(w.id)).findFirst().orElseThrow();
+		assertEquals(0.4, moved.x, 0.0001);
+
+		String storyId = controller.createStory("Dragons").id;
+		assertEquals(1, controller.storyEntryCount(storyId));
+		controller.toggleEntryInStory("entry_1", storyId);
+		assertEquals(0, controller.storyEntryCount(storyId));
+		controller.toggleEntryInStory("entry_1", storyId);
+		assertEquals(1, controller.storyEntryCount(storyId));
+		controller.deleteStory(storyId);
+		assertEquals(true, controller.stories().stream().noneMatch(s -> storyId.equals(s.id)));
+
+		assertEquals(true, controller.deleteSelectedEntry());
+		assertEquals(0, controller.filteredEntries().size());
 	}
 }

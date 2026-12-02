@@ -89,7 +89,7 @@ public final class AlbumSessionController {
 
 			if (this.selectedEntryId.isEmpty() || findEntry(this.selectedEntryId).isEmpty()) {
 				if (!this.filteredEntries.isEmpty()) {
-					selectEntry(this.filteredEntries.get(0).id);
+					selectEntry(this.filteredEntries.get(this.filteredEntries.size() - 1).id);
 				} else if (!this.allEntries.isEmpty()) {
 					selectEntry(this.allEntries.get(0).id);
 				} else {
@@ -376,6 +376,51 @@ public final class AlbumSessionController {
 		commitBookMutation();
 	}
 
+	public void updateWidgetCaption(int pageIndex, String widgetId, String caption) {
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty()) {
+			return;
+		}
+		CanvasWidget copy = found.get().copy();
+		if (caption == null) {
+			copy.properties.remove("caption");
+		} else {
+			copy.properties.put("caption", caption.trim());
+		}
+		this.activeBook.updateWidget(pageIndex, copy);
+		commitBookMutation();
+	}
+
+	public boolean transferWidgetToPage(int fromPage, int toPage, String widgetId, double nx, double ny) {
+		if (fromPage == toPage || toPage < 0 || toPage >= this.activeBook.pageCount()) {
+			return false;
+		}
+		Optional<CanvasWidget> found = findWidget(fromPage, widgetId);
+		if (found.isEmpty()) {
+			return false;
+		}
+		CanvasWidget moved = found.get().copy();
+		moved.x = Math.max(0.0, Math.min(1.0 - moved.width, nx));
+		moved.y = Math.max(0.0, Math.min(1.0 - moved.height, ny));
+		this.activeBook.removeWidget(fromPage, widgetId);
+		this.activeBook.addWidget(toPage, moved);
+		this.selectedWidgetId = moved.id;
+		this.dirty = true;
+		return true;
+	}
+
+	public void bringWidgetToFront(int pageIndex, String widgetId) {
+		if (this.activeBook.bringToFront(pageIndex, widgetId)) {
+			commitBookMutation();
+		}
+	}
+
+	public void sendWidgetToBack(int pageIndex, String widgetId) {
+		if (this.activeBook.sendToBack(pageIndex, widgetId)) {
+			commitBookMutation();
+		}
+	}
+
 	public void commitCurrentGesture() {
 		commitBookMutation();
 	}
@@ -594,13 +639,118 @@ public final class AlbumSessionController {
 		for (StoryCollection story : this.stories) {
 			if (Objects.equals(story.id, storyId)) {
 				story.title = clean;
-				try {
-					this.library.saveStories(this.stories);
-				} catch (IOException ex) {
-					LOGGER.warn("Failed to save renamed story {}", storyId, ex);
-				}
+				saveStoriesSafe();
 				return;
 			}
+		}
+	}
+
+	public void toggleEntryInStory(String entryId, String storyId) {
+		if (entryId == null || entryId.isBlank() || storyId == null || storyId.isBlank()) {
+			return;
+		}
+		Optional<ScrapbookEntryMetadata> entryOpt = findEntry(entryId);
+		if (entryOpt.isEmpty()) {
+			return;
+		}
+		ScrapbookEntryMetadata meta = entryOpt.get();
+		StoryCollection targetStory = null;
+		for (StoryCollection s : this.stories) {
+			if (Objects.equals(s.id, storyId)) {
+				targetStory = s;
+				break;
+			}
+		}
+		if (targetStory == null) {
+			return;
+		}
+
+		List<String> metaStories = new ArrayList<>(meta.storyIds);
+		List<String> storyEntries = new ArrayList<>(targetStory.entryIds);
+		if (metaStories.contains(storyId)) {
+			metaStories.remove(storyId);
+			storyEntries.remove(entryId);
+		} else {
+			metaStories.add(storyId);
+			if (!storyEntries.contains(entryId)) {
+				storyEntries.add(entryId);
+			}
+		}
+		meta.storyIds = metaStories;
+		targetStory.entryIds = storyEntries;
+		saveStoriesSafe();
+		persistEntryMetadata(meta);
+	}
+
+	public void deleteStory(String storyId) {
+		if (storyId == null || storyId.isBlank()) {
+			return;
+		}
+		boolean removed = this.stories.removeIf(s -> Objects.equals(s.id, storyId));
+		if (!removed) {
+			return;
+		}
+		if (Objects.equals(this.activeStoryFilterId, storyId)) {
+			this.activeStoryFilterId = "";
+		}
+		for (ScrapbookEntryMetadata meta : this.allEntries) {
+			if (meta.storyIds.contains(storyId)) {
+				List<String> updated = new ArrayList<>(meta.storyIds);
+				updated.remove(storyId);
+				meta.storyIds = updated;
+				persistEntryMetadata(meta);
+			}
+		}
+		saveStoriesSafe();
+		recomputeFilteredEntries();
+	}
+
+	public boolean deleteSelectedEntry() {
+		if (this.selectedEntryId.isEmpty()) {
+			return false;
+		}
+		String idToDelete = this.selectedEntryId;
+		try {
+			if (!this.library.deleteEntry(idToDelete)) {
+				return false;
+			}
+			boolean storiesChanged = false;
+			for (StoryCollection story : this.stories) {
+				if (story.entryIds.contains(idToDelete)) {
+					List<String> updated = new ArrayList<>(story.entryIds);
+					updated.remove(idToDelete);
+					story.entryIds = updated;
+					storiesChanged = true;
+				}
+			}
+			if (storiesChanged) {
+				saveStoriesSafe();
+			}
+			this.selectedEntryId = "";
+			this.dirty = false;
+			refreshFromLibrary();
+			return true;
+		} catch (IOException ex) {
+			LOGGER.warn("Failed to delete entry {}", idToDelete, ex);
+			return false;
+		}
+	}
+
+	public int storyEntryCount(String storyId) {
+		int count = 0;
+		for (ScrapbookEntryMetadata meta : this.allEntries) {
+			if (meta.storyIds.contains(storyId)) {
+				count++;
+			}
+		}
+		return count;
+	}
+
+	private void saveStoriesSafe() {
+		try {
+			this.library.saveStories(this.stories);
+		} catch (IOException ex) {
+			LOGGER.warn("Failed to save stories", ex);
 		}
 	}
 
@@ -647,7 +797,7 @@ public final class AlbumSessionController {
 				.excludeWorlds(this.configManager.config().excludedWorlds)
 				.storyId(this.activeStoryFilterId)
 				.favoritesOnly(this.favoritesOnly)
-				.sortOrder(TimelineFilter.SortOrder.NEWEST_FIRST)
+				.sortOrder(TimelineFilter.SortOrder.OLDEST_FIRST)
 				.build();
 		this.filteredEntries = TimelineQuery.filterAndSort(this.allEntries, filter, this.addonFilters);
 	}
