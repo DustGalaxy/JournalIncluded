@@ -43,6 +43,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -180,6 +181,47 @@ public final class BookCanvasPanel {
 
 	public Rect editBtnRect() {
 		return this.editBtnRect;
+	}
+
+	public Rect toolSelRect() {
+		return this.toolSelRect;
+	}
+
+	public Rect toolPenRect() {
+		return this.toolPenRect;
+	}
+
+	public Rect allStoriesTabRect() {
+		return this.allStoriesTabRect;
+	}
+
+	public Rect stickerPickerRect() {
+		return this.stickerPickerRect;
+	}
+
+	public Optional<Rect> storyTabRect(String storyId) {
+		for (BookmarkHit hit : this.storyBookmarkHits) {
+			if (hit.storyId().equals(storyId)) {
+				return Optional.of(hit.rect());
+			}
+		}
+		return Optional.empty();
+	}
+
+	public Optional<Rect> firstCustomStickerPackTabRect() {
+		for (PackTabHit hit : this.stickerPackTabHits) {
+			if (!"stamps".equals(hit.packId())) {
+				return Optional.of(hit.rect());
+			}
+		}
+		return Optional.empty();
+	}
+
+	public Optional<Rect> firstStickerChoiceRect() {
+		if (this.stickerChoiceHits.isEmpty()) {
+			return Optional.empty();
+		}
+		return Optional.of(this.stickerChoiceHits.get(0).rect());
 	}
 
 	public void render(
@@ -607,11 +649,15 @@ public final class BookCanvasPanel {
 			graphics.pose().rotateAbout((float) Math.toRadians(widget.rotationDeg), cx, cy);
 		}
 		try {
-			boolean collapsedPip = "pip_note".equals(widget.typeId)
-					&& "true".equalsIgnoreCase(widget.properties.get("collapsed"));
-			int shadowH = collapsedPip ? 16 : box.height();
-			graphics.fill(box.x() + 2, box.y() + 2, box.right() + 2, box.y() + shadowH + 2, 0x2E000000);
-			graphics.fill(box.x() + 3, box.y() + 3, box.right() + 3, box.y() + shadowH + 3, 0x16000000);
+			boolean imageSticker = "sticker".equals(widget.typeId)
+					&& !widget.properties.getOrDefault("assetId", "").isBlank();
+			if (!imageSticker) {
+				boolean collapsedPip = "pip_note".equals(widget.typeId)
+						&& "true".equalsIgnoreCase(widget.properties.get("collapsed"));
+				int shadowH = collapsedPip ? 16 : box.height();
+				graphics.fill(box.x() + 2, box.y() + 2, box.right() + 2, box.y() + shadowH + 2, 0x2E000000);
+				graphics.fill(box.x() + 3, box.y() + 3, box.right() + 3, box.y() + shadowH + 3, 0x16000000);
+			}
 
 			switch (widget.typeId) {
 				case "photo", "clip" -> renderMediaWidget(graphics, font, box, pageIndex, widget, controller, player, entry, paper);
@@ -1481,9 +1527,11 @@ public final class BookCanvasPanel {
 							owner, controller, inlineEditor, contextMenu, font, screenW, screenH);
 					return true;
 				}
-				// Double-click any text, sticker, or pip_note edits it natively in place
+				// Double-click any text, text-badge sticker, or pip_note edits it natively in place
+				boolean editableSticker = "sticker".equals(widget.typeId)
+						&& widget.properties.getOrDefault("assetId", "").isBlank();
 				if (doubleClick && button == InputConstants.MOUSE_BUTTON_LEFT && inlineEditor != null
-						&& ("text".equals(widget.typeId) || "sticker".equals(widget.typeId) || "pip_note".equals(widget.typeId))) {
+						&& ("text".equals(widget.typeId) || editableSticker || "pip_note".equals(widget.typeId))) {
 					boolean multiline = !"sticker".equals(widget.typeId);
 					int targetPage = pageIndex;
 					inlineEditor.openInPlace(

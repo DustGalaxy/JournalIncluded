@@ -229,6 +229,10 @@ public final class AlbumSessionController {
 		String next = storyId == null ? "" : storyId.trim();
 		this.activeStoryFilterId = this.activeStoryFilterId.equals(next) ? "" : next;
 		recomputeFilteredEntries();
+		if (!this.filteredEntries.isEmpty()
+				&& this.filteredEntries.stream().noneMatch(e -> Objects.equals(e.id, this.selectedEntryId))) {
+			selectEntry(this.filteredEntries.get(this.filteredEntries.size() - 1).id);
+		}
 	}
 
 	public void toggleWorldExcluded(String worldId) {

@@ -69,6 +69,14 @@ public final class MeltTapeScreen extends Screen {
 		return this.headerSettingsRect;
 	}
 
+	public BookCanvasPanel bookPanel() {
+		return this.bookPanel;
+	}
+
+	public ContextMenuOverlay contextMenu() {
+		return this.contextMenu;
+	}
+
 	@Override
 	protected void init() {
 		super.init();

@@ -4,6 +4,7 @@ import com.melttape.client.ui.slate.SlateTheme;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
@@ -45,6 +46,21 @@ public final class ContextMenuOverlay {
 
 	public boolean isOpen() {
 		return this.open;
+	}
+
+	public Optional<int[]> findItemCenter(String labelSubstring) {
+		if (!this.open || labelSubstring == null) {
+			return Optional.empty();
+		}
+		int cy = this.menuY + PADDING;
+		for (MenuItem item : this.items) {
+			int rowH = item.header() ? HEADER_HEIGHT : ITEM_HEIGHT;
+			if (!item.header() && item.label().getString().contains(labelSubstring)) {
+				return Optional.of(new int[] {this.menuX + this.menuWidth / 2, cy + rowH / 2});
+			}
+			cy += rowH;
+		}
+		return Optional.empty();
 	}
 
 	public void close() {
