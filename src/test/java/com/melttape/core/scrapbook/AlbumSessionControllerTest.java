@@ -185,6 +185,11 @@ class AlbumSessionControllerTest {
 		assertEquals(1, controller.storyEntryCount(storyId));
 		controller.toggleEntryInStory("entry_1", storyId);
 		assertEquals(0, controller.storyEntryCount(storyId));
+		controller.addSpread();
+		assertEquals(4, controller.activeBook().pageCount());
+		assertEquals(true, controller.removeCurrentSpread());
+		assertEquals(2, controller.activeBook().pageCount());
+		assertEquals(false, controller.removeCurrentSpread());
 		controller.openMomentsView();
 		assertEquals(AlbumSessionController.ViewMode.MOMENTS, controller.viewMode());
 		controller.deleteStory(storyId);

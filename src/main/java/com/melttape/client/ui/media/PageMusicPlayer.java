@@ -9,6 +9,7 @@ import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.core.Holder;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 
 /**
  * Plays and stops page-level Minecraft music tracks through {@link SoundManager}.
@@ -56,9 +57,20 @@ public final class PageMusicPlayer implements AutoCloseable {
 		if (mc == null || mc.getSoundManager() == null) {
 			return;
 		}
+		mc.getMusicManager().stopPlaying();
+		mc.getSoundManager().stop(null, SoundSource.MUSIC);
 		this.activeSound = SimpleSoundInstance.forMusic(holder.value());
 		this.activeTrackId = trackId.trim();
 		mc.getSoundManager().play(this.activeSound);
+	}
+
+	public void tick() {
+		if (isPlaying()) {
+			Minecraft mc = Minecraft.getInstance();
+			if (mc != null && mc.getMusicManager() != null) {
+				mc.getMusicManager().stopPlaying();
+			}
+		}
 	}
 
 	public void toggleTrack(String trackId) {

@@ -51,6 +51,22 @@ public final class CanvasBook {
 		return spreadCount() - 1;
 	}
 
+	public boolean removeSpread(int spreadIndex) {
+		if (spreadCount() <= 1 || spreadIndex < 0 || spreadIndex >= spreadCount()) {
+			return false;
+		}
+		int rightIdx = spreadIndex * 2 + 1;
+		int leftIdx = spreadIndex * 2;
+		if (rightIdx < this.pages.size()) {
+			this.pages.remove(rightIdx);
+		}
+		if (leftIdx < this.pages.size()) {
+			this.pages.remove(leftIdx);
+		}
+		sanitize();
+		return true;
+	}
+
 	public void addWidget(int pageIndex, CanvasWidget widget) {
 		Objects.requireNonNull(widget, "widget must not be null");
 		ScrapbookPage target = page(pageIndex);

@@ -96,6 +96,7 @@ public final class MeltTapeScreen extends Screen {
 		long dt = Math.max(0L, Math.min(100L, nowMs - this.lastFrameMs));
 		this.lastFrameMs = nowMs;
 		this.clipPlayer.tick(dt);
+		this.musicPlayer.tick();
 		this.flipAnimator.tick(dt);
 
 		this.layout = BookLayoutCalculator.calculate(this.width, this.height);
@@ -223,7 +224,8 @@ public final class MeltTapeScreen extends Screen {
 		}
 
 		if (this.controller.isSettingsOpen()) {
-			if (this.settingsPanel.mouseClicked(mx, my, button, this, this.controller, this.flipAnimator)) {
+			if (this.settingsPanel.mouseClicked(mx, my, button, this, this.controller, this.flipAnimator,
+					this.contextMenu, this.font, this.width, this.height)) {
 				return true;
 			}
 		} else {

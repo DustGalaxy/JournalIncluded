@@ -338,13 +338,14 @@ public final class BookCanvasPanel {
 			renderStickerPicker(graphics, font, controller, layout, player, mouseX, mouseY);
 		}
 
-		if (this.editMode) {
-			Rect hintRect = layout.toolbar();
+		if (this.editMode && !layout.timelineRail().contains(mouseX, mouseY)) {
 			String hintText = SlateTheme.ellipsize(
 					font,
 					Component.translatable("melt_tape.book.hint_edit").getString(),
-					Math.max(40, layout.leftPage().width()));
-			graphics.text(font, hintText, layout.bookCover().x() + 2, hintRect.y() + 2, 0xBBCBD5E1, true);
+					Math.max(40, layout.bookCover().width() - 8));
+			int hx = layout.bookCover().x() + Math.max(2, (layout.bookCover().width() - font.width(hintText)) / 2);
+			int hy = layout.bookCover().bottom() + 4;
+			graphics.text(font, hintText, hx, hy, 0xCC94A3B8, true);
 		}
 	}
 
@@ -368,6 +369,16 @@ public final class BookCanvasPanel {
 		return 0xFFC0392B;
 	}
 
+	private enum ToolIcon {
+		QUILL,
+		CHECK,
+		CURSOR,
+		PEN,
+		ARROW,
+		UNDO,
+		ERASER
+	}
+
 	private void renderRightEdgeQuillTabs(
 			GuiGraphicsExtractor graphics,
 			Font font,
@@ -389,8 +400,8 @@ public final class BookCanvasPanel {
 				: (hoverEdit ? 0xFFFFFFFF : coverStyle.trimColor());
 		graphics.fill(tx + 1, ty + 2, tx + tabW + 2, ty + tabH + 2, 0x44000000);
 		SlateTheme.drawCard(graphics, tx, ty, tabW, tabH, quillBg, quillBorder);
-		graphics.text(font, this.editMode ? "✓" : "✎", tx + 5, ty + 5,
-				this.editMode ? SlateTheme.ACCENT_CYAN : coverStyle.trimColor(), true);
+		drawPixelIcon(graphics, this.editMode ? ToolIcon.CHECK : ToolIcon.QUILL,
+				tx + 4, ty + 5, this.editMode ? SlateTheme.ACCENT_CYAN : coverStyle.trimColor());
 
 		if (this.editMode) {
 			int toolW = 15;
@@ -409,13 +420,13 @@ public final class BookCanvasPanel {
 			boolean isPen = controller.activeTool() == AlbumSessionController.Tool.PEN;
 			boolean isArr = controller.activeTool() == AlbumSessionController.Tool.ARROW;
 
-			drawEdgeToolTab(graphics, font, this.toolSelRect, "↖", isSel,
+			drawEdgeToolTab(graphics, this.toolSelRect, ToolIcon.CURSOR, isSel,
 					isSel ? SlateTheme.ACCENT_CYAN : 0xFFE2E8F0, coverStyle);
-			drawEdgeToolTab(graphics, font, this.toolPenRect, "✏", isPen,
+			drawEdgeToolTab(graphics, this.toolPenRect, ToolIcon.PEN, isPen,
 					isPen ? SlateTheme.ACCENT_CYAN : 0xFFE2E8F0, coverStyle);
-			drawEdgeToolTab(graphics, font, this.toolArrowRect, "↗", isArr,
+			drawEdgeToolTab(graphics, this.toolArrowRect, ToolIcon.ARROW, isArr,
 					isArr ? SlateTheme.ACCENT_CYAN : 0xFFE2E8F0, coverStyle);
-			drawEdgeToolTab(graphics, font, this.toolUndoRect, "↶", false,
+			drawEdgeToolTab(graphics, this.toolUndoRect, ToolIcon.UNDO, false,
 					controller.canUndo() ? 0xFFF8FAFC : 0x6694A3B8, coverStyle);
 
 			if (isPen || isArr) {
@@ -428,7 +439,7 @@ public final class BookCanvasPanel {
 					cy += 13;
 				}
 				this.toolEraseStrokeRect = new Rect(tx, cy + 1, toolW, 14);
-				drawEdgeToolTab(graphics, font, this.toolEraseStrokeRect, "⌫", false, 0xFFFCA5A5, coverStyle);
+				drawEdgeToolTab(graphics, this.toolEraseStrokeRect, ToolIcon.ERASER, false, 0xFFFCA5A5, coverStyle);
 			} else {
 				this.toolEraseStrokeRect = new Rect(0, 0, 0, 0);
 			}
@@ -443,9 +454,8 @@ public final class BookCanvasPanel {
 
 	private static void drawEdgeToolTab(
 			GuiGraphicsExtractor graphics,
-			Font font,
 			Rect rect,
-			String glyph,
+			ToolIcon icon,
 			boolean active,
 			int glyphColor,
 			BookCoverStyle coverStyle) {
@@ -453,7 +463,97 @@ public final class BookCanvasPanel {
 		SlateTheme.drawCard(graphics, rect.x(), rect.y(), rect.width(), rect.height(),
 				active ? SlateTheme.ACCENT_FILL : coverStyle.coverBg(),
 				active ? SlateTheme.ACCENT_CYAN : coverStyle.trimColor());
-		graphics.text(font, glyph, rect.x() + 4, rect.y() + 4, glyphColor, true);
+		drawPixelIcon(graphics, icon, rect.x() + 3, rect.y() + 3, glyphColor);
+	}
+
+	private static void drawPixelIcon(GuiGraphicsExtractor graphics, ToolIcon icon, int x, int y, int color) {
+		String[] rows = switch (icon) {
+			case QUILL -> new String[] {
+					".......##",
+					"......###",
+					".....###.",
+					"....###..",
+					"...###...",
+					"..##.....",
+					".##......",
+					"##.......",
+					"#........"
+			};
+			case CHECK -> new String[] {
+					".........",
+					".......#.",
+					"......##.",
+					".#...##..",
+					".##.##...",
+					"..###....",
+					"...#.....",
+					".........",
+					"........."
+			};
+			case CURSOR -> new String[] {
+					".#.......",
+					".##......",
+					".###.....",
+					".####....",
+					".#####...",
+					".###.....",
+					".#.##....",
+					"....##...",
+					"........."
+			};
+			case PEN -> new String[] {
+					"......##.",
+					".....###.",
+					"....###..",
+					"...###...",
+					"..###....",
+					".###.....",
+					".##......",
+					"##.......",
+					"#........"
+			};
+			case ARROW -> new String[] {
+					"....#####",
+					"......###",
+					".....####",
+					"....##..#",
+					"...##....",
+					"..##.....",
+					".##......",
+					"##.......",
+					"........."
+			};
+			case UNDO -> new String[] {
+					"...#.....",
+					"..##.....",
+					".######..",
+					"##....##.",
+					".##....##",
+					"..#....##",
+					"......##.",
+					"...####..",
+					"........."
+			};
+			case ERASER -> new String[] {
+					"....####.",
+					"...######",
+					"..######.",
+					".######..",
+					".#####...",
+					".#...#...",
+					".#####...",
+					".........",
+					"........."
+			};
+		};
+		for (int r = 0; r < rows.length; r++) {
+			String row = rows[r];
+			for (int c = 0; c < row.length(); c++) {
+				if (row.charAt(c) == '#') {
+					graphics.fill(x + c, y + r, x + c + 1, y + r + 1, color);
+				}
+			}
+		}
 	}
 
 	private void renderStoryBookmarks(
@@ -588,14 +688,14 @@ public final class BookCanvasPanel {
 			}
 		}
 
-		// Corner Player Skin/Armor Micro-Badge on left page
+		// Corner Player Skin Micro-Badge on left page (shifted right of prev-spread curl when spreadIndex > 0)
 		if (isLeftPage) {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc.player != null) {
-				int bx = pageRect.x() + 7;
+				int bx = controller.spreadIndex() > 0 ? pageRect.x() + 20 : pageRect.x() + 7;
 				int by = pageRect.bottom() - 16;
 				PlayerFaceExtractor.extractRenderState(graphics, mc.player.getSkin(), bx, by, 10);
-				String name = SlateTheme.ellipsize(font, mc.player.getName().getString(), pageRect.width() - 46);
+				String name = SlateTheme.ellipsize(font, mc.player.getName().getString(), Math.max(20, pageRect.width() - (bx - pageRect.x()) - 42));
 				SlateTheme.drawPaperText(graphics, font, name, bx + 13, by + 1, paper.textMuted(), paper);
 			}
 		}
@@ -754,10 +854,15 @@ public final class BookCanvasPanel {
 				? "story:" + controller.activeStoryBookId()
 				: (widgetEntry != null ? widgetEntry.id : "");
 		Identifier texId = player.textureIdFor(controller.library(), contextKey, widgetEntry, widget);
+		graphics.fill(imgX, imgY, imgX + imgW, imgY + imgH, 0xFF0B111E);
 		if (texId != null) {
-			graphics.blit(RenderPipelines.GUI_TEXTURED, texId, imgX, imgY, 0.0f, 0.0f, imgW, imgH, imgW, imgH);
+			int srcW = player.mediaWidth(mediaKey) > 0 ? player.mediaWidth(mediaKey)
+					: (widgetEntry != null && widgetEntry.width > 0 ? widgetEntry.width : 16);
+			int srcH = player.mediaHeight(mediaKey) > 0 ? player.mediaHeight(mediaKey)
+					: (widgetEntry != null && widgetEntry.height > 0 ? widgetEntry.height : 9);
+			Rect fit = fitAspect(imgX, imgY, imgW, imgH, srcW, srcH);
+			graphics.blit(RenderPipelines.GUI_TEXTURED, texId, fit.x(), fit.y(), 0.0f, 0.0f, fit.width(), fit.height(), fit.width(), fit.height());
 		} else {
-			graphics.fill(imgX, imgY, imgX + imgW, imgY + imgH, 0xFF1E293B);
 			SlateTheme.drawCenteredText(graphics, font, "No Media", imgX + imgW / 2, imgY + imgH / 2 - 4, SlateTheme.TEXT_MUTED);
 		}
 
@@ -917,15 +1022,10 @@ public final class BookCanvasPanel {
 			item = Items.NETHERITE_SWORD;
 		}
 		ItemStack iconStack = new ItemStack(item);
-		graphics.pose().pushMatrix();
-		graphics.pose().translate(box.x() + 4, box.y() + 2);
-		float s = Math.max(0.5f, Math.min(1.0f, (box.height() - 4) / 16.0f));
-		graphics.pose().scale(s, s);
-		graphics.item(iconStack, 0, 0);
-		graphics.pose().popMatrix();
+		graphics.item(iconStack, box.x() + 5, box.y() + Math.max(2, (box.height() - 16) / 2));
 
 		String label = widget.properties.getOrDefault("itemName", iconStack.getHoverName().getString());
-		int textX = box.x() + Math.round(16 * s) + 7;
+		int textX = box.x() + 24;
 		SlateTheme.drawPaperText(
 				graphics, font,
 				SlateTheme.ellipsize(font, label, Math.max(12, box.right() - textX - 9)),
@@ -2025,13 +2125,68 @@ public final class BookCanvasPanel {
 			}
 		}
 
-		items.add(MenuItem.item(Component.translatable("melt_tape.menu.next_paper"),
-				() -> controller.setActivePaperStyle(controller.activePaperStyle().next())));
-		items.add(MenuItem.item(Component.translatable("melt_tape.menu.next_cover"),
-				() -> controller.setActiveCoverStyle(controller.activeCoverStyle().next())));
+		items.add(MenuItem.item(Component.translatable("melt_tape.menu.paper_style"), () ->
+				openPaperStyleMenu(x, y, controller, contextMenu, font, screenW, screenH)));
+		items.add(MenuItem.item(Component.translatable("melt_tape.menu.cover_style"), () ->
+				openCoverStyleMenu(x, y, controller, contextMenu, font, screenW, screenH)));
+		if (controller.activeBook().spreadCount() > 1) {
+			items.add(MenuItem.colored(Component.translatable("melt_tape.menu.remove_spread"), SlateTheme.DANGER, () -> {
+				if (controller.removeCurrentSpread()) {
+					JournalSounds.playClick();
+				}
+			}));
+		}
 
 		for (MeltTapeAddon addon : MeltTapeClientMod.addonRegistry().registeredAddons()) {
 			items.add(MenuItem.header(Component.literal("🧩 " + addon.displayName())));
+		}
+		contextMenu.open(x, y, items, font, screenW, screenH);
+	}
+
+	private static void openPaperStyleMenu(
+			int x,
+			int y,
+			AlbumSessionController controller,
+			ContextMenuOverlay contextMenu,
+			Font font,
+			int screenW,
+			int screenH) {
+		PaperStyle current = controller.activePaperStyle();
+		List<MenuItem> items = new ArrayList<>();
+		items.add(MenuItem.header(Component.translatable("melt_tape.menu.paper_style")));
+		for (PaperStyle style : PaperStyle.values()) {
+			boolean active = style == current;
+			String label = (active ? "✓ " : "   ") + Component.translatable(style.translationKey()).getString();
+			items.add(MenuItem.colored(Component.literal(label),
+					active ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY,
+					() -> {
+						controller.setActivePaperStyle(style);
+						JournalSounds.playClick();
+					}));
+		}
+		contextMenu.open(x, y, items, font, screenW, screenH);
+	}
+
+	private static void openCoverStyleMenu(
+			int x,
+			int y,
+			AlbumSessionController controller,
+			ContextMenuOverlay contextMenu,
+			Font font,
+			int screenW,
+			int screenH) {
+		BookCoverStyle current = controller.activeCoverStyle();
+		List<MenuItem> items = new ArrayList<>();
+		items.add(MenuItem.header(Component.translatable("melt_tape.menu.cover_style")));
+		for (BookCoverStyle style : BookCoverStyle.values()) {
+			boolean active = style == current;
+			String label = (active ? "✓ " : "   ") + Component.translatable(style.translationKey()).getString();
+			items.add(MenuItem.colored(Component.literal(label),
+					active ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY,
+					() -> {
+						controller.setActiveCoverStyle(style);
+						JournalSounds.playClick();
+					}));
 		}
 		contextMenu.open(x, y, items, font, screenW, screenH);
 	}
@@ -2101,7 +2256,7 @@ public final class BookCanvasPanel {
 			tipBuilder.append(itemName);
 		}
 		controller.addWidget(pageIndex, new CanvasWidget(
-				controller.nextWidgetId("chip"), "item_chip", nx, ny, 0.44, 0.14, 0.0f, 3, "",
+				controller.nextWidgetId("chip"), "item_chip", nx, ny, 0.48, 0.16, 0.0f, 3, "",
 				Map.of("itemId", itemId, "itemName", itemName, "tooltipLines", tipBuilder.toString())));
 	}
 
@@ -2236,8 +2391,17 @@ public final class BookCanvasPanel {
 				this.favBtnRect.x() + 2, leftPage.y() + 5, starColor, paper);
 		drawEditorialHeaderRule(graphics, leftPage, paper);
 
-		Rect previewBox = new Rect(leftPage.x() + 14, leftPage.y() + 28,
-				Math.max(40, leftPage.width() - 28), Math.max(36, leftPage.height() - 52));
+		int cardW = Math.max(48, leftPage.width() - 22);
+		int srcW = entry.width > 0 ? entry.width : 16;
+		int srcH = entry.height > 0 ? entry.height : 9;
+		int innerW = cardW - 8;
+		int innerH = Math.min(Math.max(40, leftPage.height() - 68), Math.max(36, (int) Math.round(innerW * (srcH / (double) srcW))));
+		int cardH = innerH + 17;
+		int cardX = leftPage.x() + (leftPage.width() - cardW) / 2;
+		int availY0 = leftPage.y() + 24;
+		int availH = Math.max(cardH, leftPage.bottom() - 18 - availY0);
+		int cardY = availY0 + Math.max(0, (availH - cardH) / 2);
+		Rect previewBox = new Rect(cardX, cardY, cardW, cardH);
 		graphics.fill(previewBox.x() + 2, previewBox.y() + 2, previewBox.right() + 2, previewBox.bottom() + 2, 0x2E000000);
 		String previewType = entry.kind == EntryKind.CLIP ? "clip" : "photo";
 		CanvasWidget previewWidget = new CanvasWidget(
@@ -2351,6 +2515,24 @@ public final class BookCanvasPanel {
 				textColor, paper);
 	}
 
+	private static Rect fitAspect(int x, int y, int w, int h, int srcW, int srcH) {
+		if (w <= 0 || h <= 0 || srcW <= 0 || srcH <= 0) {
+			return new Rect(x, y, Math.max(1, w), Math.max(1, h));
+		}
+		double boxRatio = w / (double) h;
+		double srcRatio = srcW / (double) srcH;
+		int outW;
+		int outH;
+		if (srcRatio >= boxRatio) {
+			outW = w;
+			outH = Math.max(1, (int) Math.round(w / srcRatio));
+		} else {
+			outH = h;
+			outW = Math.max(1, (int) Math.round(h * srcRatio));
+		}
+		return new Rect(x + (w - outW) / 2, y + (h - outH) / 2, outW, outH);
+	}
+
 	private static String formatDuration(long durationMs) {
 		long totalSec = Math.max(0L, durationMs / 1000L);
 		return (totalSec / 60L) + ":" + String.format("%02d", totalSec % 60L);
@@ -2374,7 +2556,8 @@ public final class BookCanvasPanel {
 		int x = BookLayoutCalculator.pageToScreenX(pageRect, widget.x);
 		int y = BookLayoutCalculator.pageToScreenY(pageRect, widget.y);
 		int w = Math.max(16, (int) Math.round(widget.width * pageRect.width()));
-		int h = Math.max(14, (int) Math.round(widget.height * pageRect.height()));
+		int minH = "item_chip".equals(widget.typeId) ? 22 : 14;
+		int h = Math.max(minH, (int) Math.round(widget.height * pageRect.height()));
 		return new Rect(x, y, w, h);
 	}
 

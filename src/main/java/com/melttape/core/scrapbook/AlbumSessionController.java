@@ -458,6 +458,16 @@ public final class AlbumSessionController {
 		commitBookMutation();
 	}
 
+	public boolean removeCurrentSpread() {
+		if (!this.activeBook.removeSpread(this.spreadIndex)) {
+			return false;
+		}
+		this.spreadIndex = Math.max(0, Math.min(this.spreadIndex, this.activeBook.spreadCount() - 1));
+		this.selectedWidgetId = "";
+		commitBookMutation();
+		return true;
+	}
+
 	public void prevSpread() {
 		if (this.spreadIndex > 0) {
 			this.spreadIndex--;
@@ -934,8 +944,8 @@ public final class AlbumSessionController {
 	private CanvasWidget buildMomentWidget(ScrapbookEntryMetadata entry, double nx, double ny) {
 		String typeId = entry.kind == EntryKind.CLIP ? "clip" : "photo";
 		String media = !entry.mediaFileName.isBlank() ? entry.mediaFileName : entry.thumbnailFileName;
-		double w = 0.44;
-		double h = 0.36;
+		double w = 0.48;
+		double h = 0.32;
 		double clampedX = Math.max(0.03, Math.min(1.0 - w - 0.03, nx - w * 0.5));
 		double clampedY = Math.max(0.10, Math.min(1.0 - h - 0.06, ny - h * 0.5));
 		return new CanvasWidget(

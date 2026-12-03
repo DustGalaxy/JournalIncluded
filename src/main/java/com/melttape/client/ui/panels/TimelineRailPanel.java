@@ -34,9 +34,9 @@ import net.minecraft.resources.Identifier;
  */
 public final class TimelineRailPanel {
 	private static final int MAX_VISIBLE_DOTS = 12;
-	private static final int CENTER_CARD_W = 68;
-	private static final int CENTER_CARD_H = 44;
-	private static final int SIDE_CARD_W = 50;
+	private static final int CENTER_CARD_W = 70;
+	private static final int CENTER_CARD_H = 50;
+	private static final int SIDE_CARD_W = 54;
 	private static final int SIDE_CARD_H = 34;
 	private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd.MM");
 
@@ -57,6 +57,7 @@ public final class TimelineRailPanel {
 	private Rect scrollRightRect = new Rect(0, 0, 0, 0);
 	private Rect trackBounds = new Rect(0, 0, 0, 0);
 	private Rect fanBounds = new Rect(0, 0, 0, 0);
+	private Rect lastFanBounds = new Rect(0, 0, 0, 0);
 	private Rect activeFanViewRect = new Rect(0, 0, 0, 0);
 	private Rect activeFanPasteRect = new Rect(0, 0, 0, 0);
 
@@ -94,6 +95,10 @@ public final class TimelineRailPanel {
 
 	public Rect activeFanViewRect() {
 		return this.activeFanViewRect;
+	}
+
+	public Rect firstNodeRect() {
+		return this.nodeHits.isEmpty() ? new Rect(0, 0, 0, 0) : this.nodeHits.get(0).rect();
 	}
 
 	public boolean isActivelyDragging() {
@@ -284,8 +289,10 @@ public final class TimelineRailPanel {
 		for (int i = 0; i < visibleCount; i++) {
 			ScrapbookEntryMetadata entry = entries.get(this.scrollOffset + i);
 			int nx = nodeXs[i];
-			boolean isSel = Objects.equals(entry.id, selectedId);
-			boolean isFocus = Objects.equals(entry.id, focusId);
+			boolean isSel = controller.viewMode() == AlbumSessionController.ViewMode.MOMENTS
+					&& !controller.isSettingsOpen()
+					&& Objects.equals(entry.id, selectedId);
+			boolean isFocus = !activeHover.isEmpty() && Objects.equals(entry.id, focusId);
 			boolean isAuto = entry.tags.contains("auto");
 			int dotColor = entry.kind == EntryKind.CLIP ? SlateTheme.ACCENT_CYAN : SlateTheme.SUCCESS;
 
@@ -307,28 +314,39 @@ public final class TimelineRailPanel {
 					isFocus ? 0xFFFFFFFF : (isSel ? 0xFFE2E8F0 : 0x99CBD5E1), true);
 		}
 
-		int fanAnchorX = rail.x() + rail.width() / 2;
-		if (focusIndex >= this.scrollOffset && focusIndex < this.scrollOffset + visibleCount) {
-			fanAnchorX = nodeXs[focusIndex - this.scrollOffset];
-		}
-		int minFanX = Math.max(rail.x() + 74, trackX0 + 36);
-		int maxFanX = Math.max(minFanX, rail.right() - 74);
-		fanAnchorX = Math.max(minFanX, Math.min(maxFanX, fanAnchorX));
+		boolean hoverTimeline = this.trackBounds.contains(mouseX, mouseY)
+				|| this.lastFanBounds.contains(mouseX, mouseY)
+				|| isActivelyDragging();
 
-		renderFocusFan(graphics, font, entries, focusIndex, fanAnchorX, lineY - 5, selectedId, controller, player, mouseX, mouseY);
+		if (hoverTimeline) {
+			int fanAnchorX = rail.x() + rail.width() / 2;
+			if (focusIndex >= this.scrollOffset && focusIndex < this.scrollOffset + visibleCount) {
+				fanAnchorX = nodeXs[focusIndex - this.scrollOffset];
+			}
+			int minFanX = Math.max(rail.x() + 74, trackX0 + 36);
+			int maxFanX = Math.max(minFanX, rail.right() - 74);
+			fanAnchorX = Math.max(minFanX, Math.min(maxFanX, fanAnchorX));
 
-		if (activeHover.isEmpty() && this.fanBounds.contains(mouseX, mouseY)) {
-			for (int i = this.fanCardHits.size() - 1; i >= 0; i--) {
-				if (this.fanCardHits.get(i).rect().contains(mouseX, mouseY)) {
-					activeHover = this.fanCardHits.get(i).entryId();
-					break;
+			renderFocusFan(graphics, font, entries, focusIndex, fanAnchorX, lineY - 5, selectedId, controller, player, mouseX, mouseY);
+			this.lastFanBounds = this.fanBounds;
+
+			if (activeHover.isEmpty() && this.fanBounds.contains(mouseX, mouseY)) {
+				for (int i = this.fanCardHits.size() - 1; i >= 0; i--) {
+					if (this.fanCardHits.get(i).rect().contains(mouseX, mouseY)) {
+						activeHover = this.fanCardHits.get(i).entryId();
+						break;
+					}
+				}
+				if (activeHover.isEmpty()) {
+					activeHover = focusId;
 				}
 			}
-			if (activeHover.isEmpty()) {
-				activeHover = focusId;
-			}
+			this.hoveredEntryId = activeHover;
+		} else {
+			this.fanBounds = new Rect(0, 0, 0, 0);
+			this.lastFanBounds = new Rect(0, 0, 0, 0);
+			this.hoveredEntryId = "";
 		}
-		this.hoveredEntryId = activeHover;
 	}
 
 	private static Rect drawFilterChip(

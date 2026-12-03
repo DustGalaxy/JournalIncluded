@@ -70,13 +70,20 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 	private final Map<String, MediaSlot> thumbSlots = new LinkedHashMap<>();
 	private final Map<String, MediaSlot> customAssetSlots = new LinkedHashMap<>();
 	private final AtomicInteger slotSeq = new AtomicInteger(0);
-	private final ExecutorService decoderExecutor = Executors.newSingleThreadExecutor(r -> {
-		Thread t = new Thread(r, "melt-tape-decoder");
-		t.setDaemon(true);
-		return t;
-	});
+	private ExecutorService decoderExecutor;
 
 	private String activeEntryId = "";
+
+	private synchronized ExecutorService ensureExecutor() {
+		if (this.decoderExecutor == null || this.decoderExecutor.isShutdown() || this.decoderExecutor.isTerminated()) {
+			this.decoderExecutor = Executors.newSingleThreadExecutor(r -> {
+				Thread t = new Thread(r, "melt-tape-decoder");
+				t.setDaemon(true);
+				return t;
+			});
+		}
+		return this.decoderExecutor;
+	}
 
 	public static String mediaKey(ScrapbookEntryMetadata entry, CanvasWidget widget) {
 		String targetEntryId = widget != null && widget.properties != null
@@ -148,6 +155,16 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 	public long totalDurationMs(String key) {
 		MediaSlot slot = this.slots.get(key);
 		return slot != null ? slot.totalDurationMs : 0L;
+	}
+
+	public int mediaWidth(String key) {
+		MediaSlot slot = this.slots.get(key);
+		return slot != null ? slot.mediaWidth : 0;
+	}
+
+	public int mediaHeight(String key) {
+		MediaSlot slot = this.slots.get(key);
+		return slot != null ? slot.mediaHeight : 0;
 	}
 
 	public void togglePlay(String key) {
@@ -352,7 +369,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		if (!slot.decodeInFlight.compareAndSet(false, true)) {
 			return;
 		}
-		this.decoderExecutor.execute(() -> {
+		ensureExecutor().execute(() -> {
 			try {
 				byte[] bytes = loader.load();
 				DecodedFrame decoded = decodeImageBytes(0, bytes);
@@ -381,7 +398,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 	}
 
 	private void scheduleClipDecode(MediaSlot slot) {
-		this.decoderExecutor.execute(() -> {
+		ensureExecutor().execute(() -> {
 			try {
 				while (true) {
 					int targetIdx = slot.requestedFrameIndex;
@@ -488,7 +505,12 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 
 	@Override
 	public void close() {
-		this.decoderExecutor.shutdownNow();
+		synchronized (this) {
+			if (this.decoderExecutor != null) {
+				this.decoderExecutor.shutdownNow();
+				this.decoderExecutor = null;
+			}
+		}
 		clearMedia();
 		Minecraft mc = Minecraft.getInstance();
 		TextureManager manager = mc != null ? mc.getTextureManager() : null;

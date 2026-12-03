@@ -245,7 +245,15 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			context.waitTicks(2);
 			recordVideoBeat(context, "15_caption_saved", 2);
 
-			// Scene 6: Paste focused Moment from timeline into open Story Book via "+" pill, then switch to "Moments" tab
+			// Scene 6: Hover timeline dot to pop up Focus Fan, paste Moment into Story Book via "+", then return to "Moments"
+			Rect nodeDot = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.timelinePanel().firstNodeRect());
+			if (nodeDot.width() > 0) {
+				input.setCursorPos((nodeDot.x() + nodeDot.width() / 2.0) * guiScale,
+						(nodeDot.y() + nodeDot.height() / 2.0) * guiScale);
+				context.waitTicks(3);
+				recordVideoBeat(context, "15b_timeline_fan_hover", 2);
+			}
 			Rect pasteBtn = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
 					.timelinePanel().activeFanPasteRect());
 			if (pasteBtn.width() > 0) {

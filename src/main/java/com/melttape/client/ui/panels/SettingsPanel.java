@@ -3,6 +3,8 @@ package com.melttape.client.ui.panels;
 import com.melttape.MeltTapeClientMod;
 import com.melttape.client.capture.ClientCaptureController;
 import com.melttape.client.ui.book.PageFlipAnimator;
+import com.melttape.client.ui.context.ContextMenuOverlay;
+import com.melttape.client.ui.context.ContextMenuOverlay.MenuItem;
 import com.melttape.client.ui.media.JournalSounds;
 import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.config.CaptureHudMode;
@@ -196,7 +198,11 @@ public final class SettingsPanel {
 			int button,
 			Screen parentScreen,
 			AlbumSessionController controller,
-			PageFlipAnimator flipAnimator) {
+			PageFlipAnimator flipAnimator,
+			ContextMenuOverlay contextMenu,
+			Font font,
+			int screenW,
+			int screenH) {
 		if (button != InputConstants.MOUSE_BUTTON_LEFT) {
 			return false;
 		}
@@ -262,12 +268,46 @@ public final class SettingsPanel {
 			return true;
 		}
 		if (this.coverBtn.contains(mouseX, mouseY)) {
-			controller.setActiveCoverStyle(controller.activeCoverStyle().next());
+			if (contextMenu != null && font != null) {
+				BookCoverStyle current = controller.activeCoverStyle();
+				List<MenuItem> items = new ArrayList<>();
+				items.add(MenuItem.header(Component.translatable("melt_tape.menu.cover_style")));
+				for (BookCoverStyle style : BookCoverStyle.values()) {
+					boolean active = style == current;
+					String lbl = (active ? "✓ " : "   ") + Component.translatable(style.translationKey()).getString();
+					items.add(MenuItem.colored(Component.literal(lbl),
+							active ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY,
+							() -> {
+								controller.setActiveCoverStyle(style);
+								JournalSounds.playClick();
+							}));
+				}
+				contextMenu.open(this.coverBtn.x(), this.coverBtn.bottom(), items, font, screenW, screenH);
+			} else {
+				controller.setActiveCoverStyle(controller.activeCoverStyle().next());
+			}
 			JournalSounds.playClick();
 			return true;
 		}
 		if (this.paperBtn.contains(mouseX, mouseY)) {
-			controller.setActivePaperStyle(controller.activePaperStyle().next());
+			if (contextMenu != null && font != null) {
+				PaperStyle current = controller.activePaperStyle();
+				List<MenuItem> items = new ArrayList<>();
+				items.add(MenuItem.header(Component.translatable("melt_tape.menu.paper_style")));
+				for (PaperStyle style : PaperStyle.values()) {
+					boolean active = style == current;
+					String lbl = (active ? "✓ " : "   ") + Component.translatable(style.translationKey()).getString();
+					items.add(MenuItem.colored(Component.literal(lbl),
+							active ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY,
+							() -> {
+								controller.setActivePaperStyle(style);
+								JournalSounds.playClick();
+							}));
+				}
+				contextMenu.open(this.paperBtn.x(), this.paperBtn.bottom(), items, font, screenW, screenH);
+			} else {
+				controller.setActivePaperStyle(controller.activePaperStyle().next());
+			}
 			JournalSounds.playClick();
 			return true;
 		}

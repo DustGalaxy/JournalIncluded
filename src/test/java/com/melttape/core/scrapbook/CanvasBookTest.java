@@ -43,6 +43,10 @@ class CanvasBookTest {
 		assertEquals(1, book.page(1).strokes.size());
 		assertTrue(book.undoLastStroke(1));
 		assertFalse(book.undoLastStroke(1));
+
+		assertTrue(book.removeSpread(1));
+		assertEquals(2, book.pageCount());
+		assertFalse(book.removeSpread(0));
 	}
 
 	@Test
