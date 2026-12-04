@@ -40,6 +40,7 @@ public final class CrossInstanceLibrary {
 	private final Path assetsDir;
 	private final Path framesDir;
 	private final Path stickersDir;
+	private final Path badgesDir;
 	private final Path storiesFile;
 
 	public CrossInstanceLibrary(Path rootDir) {
@@ -49,6 +50,7 @@ public final class CrossInstanceLibrary {
 		this.assetsDir = this.rootDir.resolve("assets");
 		this.framesDir = this.assetsDir.resolve("frames");
 		this.stickersDir = this.assetsDir.resolve("stickers");
+		this.badgesDir = this.assetsDir.resolve("badges");
 		this.storiesFile = this.rootDir.resolve("stories.json");
 	}
 
@@ -72,11 +74,33 @@ public final class CrossInstanceLibrary {
 		return this.stickersDir;
 	}
 
+	public Path badgesDir() {
+		return this.badgesDir;
+	}
+
+	public Path embeddedDir() {
+		return this.rootDir.resolve("embedded");
+	}
+
+	public Path exportsDir() {
+		return this.rootDir.resolve("exports");
+	}
+
+	public EmbeddedAssetPool embeddedPool() {
+		return new EmbeddedAssetPool(embeddedDir());
+	}
+
+	public Path deskNotesFile() {
+		return this.rootDir.resolve("desk_notes.json");
+	}
+
 	public void ensureDirectories() throws IOException {
 		Files.createDirectories(this.entriesDir);
 		Files.createDirectories(this.storiesDir);
 		Files.createDirectories(this.framesDir);
 		Files.createDirectories(this.stickersDir);
+		Files.createDirectories(this.badgesDir);
+		Files.createDirectories(embeddedDir());
 	}
 
 	/**
@@ -162,6 +186,11 @@ public final class CrossInstanceLibrary {
 		}
 		for (Path path : pathsToDelete) {
 			Files.deleteIfExists(path);
+		}
+		try {
+			embeddedPool().garbageCollect(this);
+		} catch (IOException ignored) {
+			// Best-effort GC of unreferenced embedded snapshots
 		}
 		return true;
 	}
@@ -280,6 +309,11 @@ public final class CrossInstanceLibrary {
 		}
 		for (Path path : pathsToDelete) {
 			Files.deleteIfExists(path);
+		}
+		try {
+			embeddedPool().garbageCollect(this);
+		} catch (IOException ignored) {
+			// Best-effort GC of unreferenced embedded snapshots
 		}
 		return true;
 	}

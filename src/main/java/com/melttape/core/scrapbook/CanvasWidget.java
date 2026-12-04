@@ -66,8 +66,8 @@ public final class CanvasWidget {
 	public void sanitize() {
 		this.id = this.id == null ? "" : this.id.trim();
 		this.typeId = this.typeId == null || this.typeId.isBlank() ? "photo" : this.typeId.trim();
-		this.x = clampFinite(this.x, 0.0, 1.0, 0.1);
-		this.y = clampFinite(this.y, 0.0, 1.0, 0.1);
+		this.x = clampFinite(this.x, -0.95, 1.0, 0.1);
+		this.y = clampFinite(this.y, -0.95, 1.0, 0.1);
 		this.width = clampFinite(this.width, MIN_SIZE, MAX_SIZE, 0.35);
 		this.height = clampFinite(this.height, MIN_SIZE, MAX_SIZE, 0.25);
 		this.rotationDeg = normalizeAngleDeg(this.rotationDeg);

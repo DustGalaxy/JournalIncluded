@@ -41,6 +41,7 @@ public final class ClientStickerPackCatalog {
 	private static final class ResourcePackMeta {
 		String name;
 		String author;
+		Map<String, String> labels;
 	}
 
 	private List<StickerPack> packs = List.of();
@@ -89,6 +90,41 @@ public final class ClientStickerPackCatalog {
 			asset = CustomAssetCatalog.resolveLocalSticker(libraryRoot, trimmed).orElse(null);
 		}
 		return asset != null && player != null ? player.customAssetTextureId(asset) : null;
+	}
+
+	public byte[] readAssetBytes(Path libraryRoot, String assetId) {
+		if (assetId == null || assetId.isBlank()) {
+			return null;
+		}
+		String trimmed = assetId.trim();
+		if (trimmed.startsWith("res:")) {
+			Identifier id = Identifier.tryParse(trimmed.substring("res:".length()));
+			Minecraft mc = Minecraft.getInstance();
+			if (id != null && mc != null && mc.getResourceManager() != null) {
+				Optional<Resource> res = mc.getResourceManager().getResource(id);
+				if (res.isPresent()) {
+					try (InputStream in = res.get().open()) {
+						return in.readAllBytes();
+					} catch (IOException ignored) {
+						return null;
+					}
+				}
+			}
+			return null;
+		}
+		ensureLoaded(libraryRoot);
+		StickerAsset asset = this.byAssetId.get(trimmed);
+		if (asset == null) {
+			asset = CustomAssetCatalog.resolveLocalSticker(libraryRoot, trimmed).orElse(null);
+		}
+		if (asset == null) {
+			return null;
+		}
+		try {
+			return CustomAssetCatalog.readStickerBytes(asset);
+		} catch (IOException ignored) {
+			return null;
+		}
 	}
 
 	private static List<StickerPack> discoverResourcePacks() {
@@ -143,9 +179,11 @@ public final class ClientStickerPackCatalog {
 			if (lastSlash >= 0) {
 				stem = stem.substring(lastSlash + 1);
 			}
+			ResourcePackMeta groupMeta = metas.get(groupKey);
+			String displayLabel = CustomAssetCatalog.resolveStickerLabel(stem, groupMeta != null ? groupMeta.labels : null);
 			StickerAsset asset = new StickerAsset(
 					"res:" + id.toString(),
-					CustomAssetCatalog.prettifyStem(stem),
+					displayLabel,
 					StickerSourceKind.RESOURCE_LOCATION,
 					null,
 					"",

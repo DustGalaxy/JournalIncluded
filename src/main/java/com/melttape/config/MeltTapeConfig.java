@@ -1,5 +1,6 @@
 package com.melttape.config;
 
+import com.melttape.core.media.AdvancementTriggerPreset;
 import com.melttape.core.scrapbook.BookCoverStyle;
 import com.melttape.core.scrapbook.PaperStyle;
 import java.util.LinkedHashSet;
@@ -51,6 +52,18 @@ public final class MeltTapeConfig {
 	public CaptureHudMode captureHudMode = CaptureHudMode.POST_HUD;
 	public boolean autoMomentsEnabled = true;
 	public int autoMomentCooldownSeconds = DEFAULT_COOLDOWN_SECONDS;
+	public boolean autoTriggerAdvancements = true;
+	public boolean autoTriggerDeath = true;
+	public boolean autoTriggerClutch = true;
+	public boolean autoTriggerDimension = true;
+	public boolean autoTriggerBoss = true;
+	public AdvancementTriggerPreset advancementPreset = AdvancementTriggerPreset.KEY_MILESTONES;
+	public Set<String> disabledAdvancementGroups = new LinkedHashSet<>();
+	public Set<String> includedAdvancements = new LinkedHashSet<>();
+	public Set<String> excludedAdvancements = new LinkedHashSet<>();
+	public boolean captureSoundEnabled = true;
+	public boolean captureFlashEnabled = true;
+	public boolean signDwellPromptEnabled = true;
 	public boolean spyglassCameraEnabled = false;
 	public String ffmpegPath = "";
 	public Set<String> excludedWorlds = new LinkedHashSet<>();
@@ -91,6 +104,12 @@ public final class MeltTapeConfig {
 
 		this.excludedWorlds = sanitizeWorldSet(this.excludedWorlds);
 		this.includedWorlds = sanitizeWorldSet(this.includedWorlds);
+		if (this.advancementPreset == null) {
+			this.advancementPreset = AdvancementTriggerPreset.KEY_MILESTONES;
+		}
+		this.disabledAdvancementGroups = sanitizeWorldSet(this.disabledAdvancementGroups);
+		this.includedAdvancements = sanitizeWorldSet(this.includedAdvancements);
+		this.excludedAdvancements = sanitizeWorldSet(this.excludedAdvancements);
 	}
 
 	private static int clampInt(int value, int min, int max) {

@@ -3,6 +3,8 @@ package com.melttape;
 import com.melttape.api.MeltTapeAddon;
 import com.melttape.api.MeltTapeAddonRegistry;
 import com.melttape.client.capture.ClientCaptureController;
+import com.melttape.client.capture.SpyglassViewfinderHud;
+import com.melttape.client.capture.VanillaNoteBridge;
 import com.melttape.client.ui.MeltTapeScreen;
 import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.config.CaptureHudMode;
@@ -18,6 +20,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -43,6 +46,7 @@ public final class MeltTapeClientMod implements ClientModInitializer {
 	private static KeyMapping saveClipKey;
 	private static KeyMapping takePhotoKey;
 	private static KeyMapping toggleSpyglassKey;
+	private static KeyMapping captureSignKey;
 
 	@Override
 	public void onInitializeClient() {
@@ -61,6 +65,7 @@ public final class MeltTapeClientMod implements ClientModInitializer {
 
 		registerKeyMappings();
 		registerTickAndLifecycleHandlers();
+		registerHudOverlay();
 		registerClientCommands();
 
 		LOGGER.info(
@@ -91,6 +96,11 @@ public final class MeltTapeClientMod implements ClientModInitializer {
 				InputConstants.Type.KEYBOARD,
 				InputConstants.UNKNOWN.getValue(),
 				KEY_CATEGORY));
+		captureSignKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.melt_tape.capture_sign",
+				InputConstants.Type.KEYBOARD,
+				InputConstants.KEY_K,
+				KEY_CATEGORY));
 	}
 
 	private static void registerTickAndLifecycleHandlers() {
@@ -113,6 +123,9 @@ public final class MeltTapeClientMod implements ClientModInitializer {
 			while (toggleSpyglassKey.consumeClick()) {
 				capture.toggleSpyglassCamera(client);
 			}
+			while (captureSignKey.consumeClick()) {
+				VanillaNoteBridge.captureDwellOrTargetedSign(client);
+			}
 		});
 
 		ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> {
@@ -128,6 +141,19 @@ public final class MeltTapeClientMod implements ClientModInitializer {
 				capture.shutdown();
 			}
 		});
+	}
+
+	private static void registerHudOverlay() {
+		HudElementRegistry.addLast(
+				Identifier.fromNamespaceAndPath(MOD_ID, "capture_feedback"),
+				(graphics, tickCounter) -> {
+					ClientCaptureController capture = ClientCaptureController.instance();
+					if (capture != null) {
+						capture.renderShutterFlash(graphics);
+					}
+					SpyglassViewfinderHud.render(graphics, takePhotoKey, saveClipKey);
+					VanillaNoteBridge.renderSignDwellHud(graphics, captureSignKey);
+				});
 	}
 
 	private static void registerClientCommands() {

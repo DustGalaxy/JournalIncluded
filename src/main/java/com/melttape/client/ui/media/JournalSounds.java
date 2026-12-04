@@ -28,6 +28,14 @@ public final class JournalSounds {
 		playUi(SoundEvents.UI_BUTTON_CLICK.value(), 1.0f, 0.45f);
 	}
 
+	public static void playShutter() {
+		playUi(SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 1.35f, 0.55f);
+	}
+
+	public static void playAutoMoment() {
+		playUi(SoundEvents.BOOK_PAGE_TURN, 1.25f, 0.55f);
+	}
+
 	private static void playUi(SoundEvent event, float pitch, float volume) {
 		if (event == null) {
 			return;

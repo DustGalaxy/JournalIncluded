@@ -1,8 +1,10 @@
 package com.melttape.core.storage;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -29,6 +31,8 @@ public final class ScrapbookEntryMetadata {
 	public int width = 0;
 	public int height = 0;
 	public int fps = 0;
+	public String playerName = "";
+	public Map<String, String> armorSnapshot = new LinkedHashMap<>();
 
 	public ScrapbookEntryMetadata() {
 	}
@@ -70,6 +74,25 @@ public final class ScrapbookEntryMetadata {
 		this.width = Math.max(0, this.width);
 		this.height = Math.max(0, this.height);
 		this.fps = Math.max(0, this.fps);
+		this.playerName = this.playerName == null ? "" : this.playerName.trim();
+		this.armorSnapshot = sanitizeArmorSnapshot(this.armorSnapshot);
+	}
+
+	private static Map<String, String> sanitizeArmorSnapshot(Map<String, String> raw) {
+		Map<String, String> cleaned = new LinkedHashMap<>();
+		if (raw == null) {
+			return cleaned;
+		}
+		for (Map.Entry<String, String> e : raw.entrySet()) {
+			if (e.getKey() != null && e.getValue() != null) {
+				String k = e.getKey().trim();
+				String v = e.getValue().trim();
+				if (!k.isEmpty() && !v.isEmpty()) {
+					cleaned.put(k, v);
+				}
+			}
+		}
+		return cleaned;
 	}
 
 	private static List<String> sanitizeStringList(List<String> source) {

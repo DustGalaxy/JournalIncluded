@@ -50,7 +50,10 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 			String titlePrefix,
 			List<String> tags,
 			String instanceId,
-			String instanceName) {
+			String instanceName,
+			String exactTitle,
+			String playerName,
+			Map<String, String> armorSnapshot) {
 
 		public CaptureContext {
 			world = world != null ? world : new WorldSource("unknown", "Unknown World", false, "");
@@ -60,14 +63,40 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 			tags = tags == null ? List.of() : List.copyOf(tags);
 			instanceId = instanceId == null || instanceId.isBlank() ? "default" : instanceId.trim();
 			instanceName = instanceName == null || instanceName.isBlank() ? "Default" : instanceName.trim();
+			exactTitle = exactTitle == null ? "" : exactTitle.trim();
+			playerName = playerName == null ? "" : playerName.trim();
+			armorSnapshot = armorSnapshot == null ? Map.of() : Map.copyOf(armorSnapshot);
 		}
 
 		public CaptureContext(WorldSource world, String dimension, String biome, String titlePrefix) {
-			this(world, dimension, biome, titlePrefix, List.of(), "default", "Default");
+			this(world, dimension, biome, titlePrefix, List.of(), "default", "Default", "", "", Map.of());
 		}
 
 		public CaptureContext(WorldSource world, String dimension, String biome, String titlePrefix, List<String> tags) {
-			this(world, dimension, biome, titlePrefix, tags, "default", "Default");
+			this(world, dimension, biome, titlePrefix, tags, "default", "Default", "", "", Map.of());
+		}
+
+		public CaptureContext(
+				WorldSource world,
+				String dimension,
+				String biome,
+				String titlePrefix,
+				List<String> tags,
+				String instanceId,
+				String instanceName) {
+			this(world, dimension, biome, titlePrefix, tags, instanceId, instanceName, "", "", Map.of());
+		}
+
+		public CaptureContext(
+				WorldSource world,
+				String dimension,
+				String biome,
+				String titlePrefix,
+				List<String> tags,
+				String instanceId,
+				String instanceName,
+				String exactTitle) {
+			this(world, dimension, biome, titlePrefix, tags, instanceId, instanceName, exactTitle, "", Map.of());
 		}
 	}
 
@@ -449,10 +478,14 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 		meta.id = entryId;
 		meta.kind = kind;
 		meta.createdEpochMs = createdEpochMs;
-		String baseTitle = !ctx.titlePrefix().isEmpty()
-				? ctx.titlePrefix()
-				: ctx.world().displayName();
-		meta.title = baseTitle + (kind == EntryKind.CLIP ? " Clip" : " Photo");
+		if (!ctx.exactTitle().isEmpty()) {
+			meta.title = ctx.exactTitle();
+		} else {
+			String baseTitle = !ctx.titlePrefix().isEmpty()
+					? ctx.titlePrefix()
+					: ctx.world().displayName();
+			meta.title = baseTitle + (kind == EntryKind.CLIP ? " Clip" : " Photo");
+		}
 		meta.world = ctx.world();
 		meta.instanceId = ctx.instanceId();
 		meta.instanceName = ctx.instanceName();
@@ -465,6 +498,8 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 		meta.width = width;
 		meta.height = height;
 		meta.fps = fps;
+		meta.playerName = ctx.playerName();
+		meta.armorSnapshot = new java.util.LinkedHashMap<>(ctx.armorSnapshot());
 		meta.sanitize();
 		return meta;
 	}

@@ -69,10 +69,61 @@ class AlbumSessionControllerTest {
 		controller.commitCurrentGesture();
 		assertEquals(0.3, controller.activeBook().page(0).widgets.get(0).x, 0.001);
 
+		// Item chip style, icon-only mode (shrink & restore), description, and replace
+		controller.setItemChipStyle(0, "chip_1", "gold_relic");
+		CanvasWidget styledChip = controller.activeBook().page(0).widgets.get(0);
+		assertEquals("gold_relic", styledChip.frameId);
+
+		controller.toggleItemChipDisplayMode(0, "chip_1");
+		CanvasWidget iconOnlyChip = controller.activeBook().page(0).widgets.get(0);
+		assertEquals(AlbumSessionController.ITEM_MODE_ICON_ONLY, iconOnlyChip.properties.get("displayMode"));
+		assertTrue(iconOnlyChip.width < 0.2);
+
+		controller.toggleItemChipDisplayMode(0, "chip_1");
+		CanvasWidget restoredBadgeChip = controller.activeBook().page(0).widgets.get(0);
+		assertEquals(AlbumSessionController.ITEM_MODE_BADGE, restoredBadgeChip.properties.get("displayMode"));
+		assertEquals(0.4, restoredBadgeChip.width, 0.001);
+
+		controller.updateItemChipDescription(0, "chip_1", "Boss killer");
+		assertEquals("Boss killer", controller.activeBook().page(0).widgets.get(0).properties.get("description"));
+
+		controller.replaceItemChipData(0, "chip_1", Map.of(
+				"itemId", "minecraft:diamond_pickaxe",
+				"itemName", "Skybreaker",
+				"itemCount", "1"));
+		CanvasWidget replacedChip = controller.activeBook().page(0).widgets.get(0);
+		assertEquals("minecraft:diamond_pickaxe", replacedChip.properties.get("itemId"));
+		assertEquals("Skybreaker", replacedChip.properties.get("itemName"));
+		assertEquals("gold_relic", replacedChip.frameId);
+		assertEquals("Boss killer", replacedChip.properties.get("description"));
+
 		assertTrue(controller.undo());
-		assertEquals(0.1, controller.activeBook().page(0).widgets.get(0).x, 0.001);
+		assertEquals("minecraft:netherite_sword", controller.activeBook().page(0).widgets.get(0).properties.get("itemId"));
 		assertTrue(controller.redo());
-		assertEquals(0.3, controller.activeBook().page(0).widgets.get(0).x, 0.001);
+		assertEquals("minecraft:diamond_pickaxe", controller.activeBook().page(0).widgets.get(0).properties.get("itemId"));
+
+		// Free 360-degree rotation normalization & magnetic 45-degree snapping
+		assertEquals(170.0f, AlbumSessionController.snapRotation(170.0f), 0.001f);
+		assertEquals(90.0f, AlbumSessionController.snapRotation(92.0f), 0.001f);
+		assertEquals(180.0f, Math.abs(AlbumSessionController.snapRotation(-178.0f)), 0.001f);
+		assertEquals(0.0f, AlbumSessionController.snapRotation(361.0f), 0.001f);
+		assertEquals(6.0f, AlbumSessionController.snapRotation(366.0f), 0.001f);
+		assertEquals(-135.0f, AlbumSessionController.snapRotation(225.0f), 0.001f);
+		assertEquals(0.0f, AlbumSessionController.snapRotation(Float.NaN), 0.001f);
+
+		// Restore chip_1 x/undo test flow
+		controller.selectEntry("entry_1");
+		controller.addWidget(0, new CanvasWidget(
+				"chip_undo", "item_chip", 0.1, 0.2, 0.4, 0.14, 0.0f, 1, "",
+				Map.of("itemId", "minecraft:diamond")));
+		controller.moveWidget(0, "chip_undo", 0.3, 0.4);
+		controller.commitCurrentGesture();
+		assertTrue(controller.undo());
+		assertEquals(0.1, controller.activeBook().page(0).widgets.stream()
+				.filter(w -> "chip_undo".equals(w.id)).findFirst().orElseThrow().x, 0.001);
+		assertTrue(controller.redo());
+		assertEquals(0.3, controller.activeBook().page(0).widgets.stream()
+				.filter(w -> "chip_undo".equals(w.id)).findFirst().orElseThrow().x, 0.001);
 
 		// Expand spread (+ Page)
 		controller.addSpread();
@@ -195,7 +246,62 @@ class AlbumSessionControllerTest {
 		controller.deleteStory(storyId);
 		assertEquals(true, controller.stories().stream().noneMatch(s -> storyId.equals(s.id)));
 
-		assertEquals(true, controller.deleteSelectedEntry());
+		// Free edge-bleed dragging & stroke erasing with undo/redo
+		controller.addWidget(0, new CanvasWidget(
+				"edge_w", "sticker", 0.2, 0.2, 0.24, 0.20, 0.0f, 1, "", Map.of()));
+		controller.moveWidget(0, "edge_w", -0.10, 0.92);
+		CanvasWidget edgeMoved = controller.activeBook().page(0).widgets.stream()
+				.filter(w -> "edge_w".equals(w.id)).findFirst().orElseThrow();
+		assertEquals(-0.10, edgeMoved.x, 0.001);
+		assertEquals(0.91, edgeMoved.y, 0.02); // keeps minimum grabbable strip on page
+
+		controller.setActiveTool(AlbumSessionController.Tool.ERASER);
+		assertEquals(AlbumSessionController.Tool.ERASER, controller.activeTool());
+		controller.addStroke(0, new DrawStroke("s_erase", StrokeTool.PEN, 0xFFDC2626, 3.0f,
+				List.of(new StrokePoint(0.4f, 0.4f))));
+		assertEquals(1, controller.currentSpreadStrokeCount());
+		assertFalse(controller.isCurrentSpreadEmpty());
+		assertTrue(controller.eraseStrokesByIds(0, List.of("s_erase"), true));
+		assertEquals(0, controller.currentSpreadStrokeCount());
+		assertTrue(controller.undo());
+		assertEquals(1, controller.currentSpreadStrokeCount());
+		assertTrue(controller.redo());
+		assertEquals(0, controller.currentSpreadStrokeCount());
+
+		controller.updateSelectedEntryCaption("Sunset over the End islands");
+		assertEquals("Sunset over the End islands", controller.selectedEntry().orElseThrow().caption);
+		controller.updateSelectedEntryTags("#boss, dragon; #epic");
+		assertEquals(List.of("boss", "dragon", "epic"), controller.selectedEntry().orElseThrow().tags);
+		assertEquals(0, controller.storiesContainingEntry("entry_1").size());
+
+		assertTrue(controller.deleteSelectedEntry());
 		assertEquals(0, controller.filteredEntries().size());
+	}
+
+	@Test
+	void preventsDuplicateWidgetIdsAcrossSessionsAndHealsLegacyDuplicates() throws Exception {
+		CrossInstanceLibrary library = new CrossInstanceLibrary(this.tempDir.resolve("dup_test"));
+		ConfigManager cfg = new ConfigManager(this.tempDir.resolve("dup_cfg.json"));
+		cfg.load();
+
+		// Pre-seed a book containing two colliding "sticker_1" widgets
+		CanvasBook legacy = new CanvasBook();
+		legacy.pages.get(1).widgets.add(new CanvasWidget("sticker_1", "sticker", 0.2, 0.1, 0.2, 0.1, 0f, 1, "", Map.of("text", "Clutch")));
+		legacy.pages.get(1).widgets.add(new CanvasWidget("sticker_1", "sticker", 0.3, 0.7, 0.2, 0.2, 0f, 2, "", Map.of("text", "Heart")));
+		legacy.sanitize();
+		assertEquals(2, legacy.pages.get(1).widgets.stream().map(w -> w.id).distinct().count());
+
+		library.saveStoryBook("story_dup", legacy);
+		library.saveStories(List.of(new com.melttape.core.storage.StoryCollection(
+				"story_dup", "Dup Test", "", 0xFF38BDF8, 1L, List.of())));
+
+		// Opening a fresh controller (widgetSeq starts at 0) must never collide with existing "sticker_1"
+		AlbumSessionController fresh = new AlbumSessionController(library, cfg, List.of());
+		fresh.refreshFromLibrary();
+		assertTrue(fresh.openStoryBook("story_dup"));
+		String nextId = fresh.nextWidgetId("sticker");
+		assertFalse("sticker_1".equals(nextId));
+		fresh.addWidget(1, new CanvasWidget(nextId, "sticker", 0.5, 0.5, 0.2, 0.2, 0f, 3, "", Map.of("text", "New")));
+		assertEquals(3, fresh.activeBook().page(1).widgets.stream().map(w -> w.id).distinct().count());
 	}
 }

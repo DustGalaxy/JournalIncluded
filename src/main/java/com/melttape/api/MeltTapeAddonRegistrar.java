@@ -1,5 +1,7 @@
 package com.melttape.api;
 
+import com.melttape.core.scrapbook.ItemBadgeStyle;
+
 /**
  * Registrar passed to {@link MeltTapeAddon#onRegister(MeltTapeAddonRegistrar)}.
  */
@@ -11,5 +13,8 @@ public interface MeltTapeAddonRegistrar {
 	void registerExporter(MediaExporter exporter);
 
 	default void registerStickerPack(StickerPackDescriptor pack) {
+	}
+
+	default void registerItemBadgeStyle(ItemBadgeStyle style) {
 	}
 }

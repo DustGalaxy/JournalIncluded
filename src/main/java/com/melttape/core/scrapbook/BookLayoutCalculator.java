@@ -15,7 +15,7 @@ public final class BookLayoutCalculator {
 	public static final int COVER_INSET = 6;
 	public static final int PAGE_STACK_INSET = 4;
 	public static final int SPINE_WIDTH = 10;
-	public static final int RIGHT_TAB_RESERVE = 18;
+	public static final int RIGHT_TAB_RESERVE = 22;
 
 	private BookLayoutCalculator() {
 	}

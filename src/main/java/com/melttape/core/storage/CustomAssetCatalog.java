@@ -1,18 +1,24 @@
 package com.melttape.core.storage;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
+import com.melttape.core.scrapbook.ItemBadgeStyle;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -23,6 +29,7 @@ import java.util.zip.ZipFile;
  */
 public final class CustomAssetCatalog {
 	private static final Gson GSON = new Gson();
+	private static final Gson PRETTY_GSON = new GsonBuilder().setPrettyPrinting().create();
 
 	public record CustomAsset(String id, String displayName, Path filePath) {
 	}
@@ -52,6 +59,20 @@ public final class CustomAssetCatalog {
 	private static final class PackMeta {
 		String name;
 		String author;
+		Map<String, String> labels;
+	}
+
+	private static final class BadgeStyleMeta {
+		String name;
+		Boolean usePaperColors;
+		String bgColor;
+		String borderColor;
+		String accentColor;
+		String textColor;
+		Boolean textShadow;
+		String decoration;
+		Boolean iconSlotBg;
+		String texture;
 	}
 
 	private CustomAssetCatalog() {
@@ -69,6 +90,170 @@ public final class CustomAssetCatalog {
 			return List.of();
 		}
 		return listPngDirectory(libraryRoot.resolve("assets").resolve("frames"));
+	}
+
+	public static List<ItemBadgeStyle> listCustomBadgeStyles(Path libraryRoot) {
+		if (libraryRoot == null) {
+			return List.of();
+		}
+		Path badgesDir = libraryRoot.resolve("assets").resolve("badges").toAbsolutePath().normalize();
+		if (!Files.isDirectory(badgesDir)) {
+			return List.of();
+		}
+
+		List<Path> jsonFiles;
+		try (Stream<Path> stream = Files.list(badgesDir)) {
+			jsonFiles = stream
+					.filter(Files::isRegularFile)
+					.filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json"))
+					.sorted(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(Locale.ROOT)))
+					.toList();
+		} catch (IOException ex) {
+			return List.of();
+		}
+
+		List<ItemBadgeStyle> styles = new ArrayList<>();
+		Set<String> referencedTextures = new HashSet<>();
+
+		for (Path jsonPath : jsonFiles) {
+			String fileName = jsonPath.getFileName().toString();
+			String stem = fileName.substring(0, fileName.length() - 5);
+			if (!isSafeAssetId(stem)) {
+				continue;
+			}
+			BadgeStyleMeta meta = readBadgeStyleMeta(jsonPath);
+			if (meta == null) {
+				continue;
+			}
+			Path texturePath = null;
+			if (meta.texture != null && !meta.texture.isBlank()) {
+				String texName = meta.texture.trim();
+				if (isSafeAssetId(texName) && texName.toLowerCase(Locale.ROOT).endsWith(".png")) {
+					Path candidate = badgesDir.resolve(texName).normalize();
+					if (candidate.startsWith(badgesDir) && Files.isRegularFile(candidate)) {
+						texturePath = candidate;
+						referencedTextures.add(texName.toLowerCase(Locale.ROOT));
+					}
+				}
+			}
+			String displayName = meta.name != null && !meta.name.isBlank()
+					? meta.name.trim()
+					: prettifyStem(stem);
+			boolean usePaper = meta.usePaperColors != null && meta.usePaperColors;
+			int bg = ItemBadgeStyle.parseArgbHex(meta.bgColor, 0xEE1E293B);
+			int border = ItemBadgeStyle.parseArgbHex(meta.borderColor, 0xFF64748B);
+			int accent = ItemBadgeStyle.parseArgbHex(meta.accentColor, 0xFF38BDF8);
+			int defaultText = ItemBadgeStyle.isDarkColor(bg) ? 0xFFF8FAFC : 0xFF1E293B;
+			int text = ItemBadgeStyle.parseArgbHex(meta.textColor, defaultText);
+			boolean shadow = meta.textShadow != null ? meta.textShadow : ItemBadgeStyle.isDarkColor(bg);
+			String decoration = ItemBadgeStyle.sanitizeDecoration(meta.decoration);
+			boolean slotBg = meta.iconSlotBg != null && meta.iconSlotBg;
+
+			styles.add(new ItemBadgeStyle(
+					"custom:" + stem,
+					displayName,
+					"",
+					usePaper,
+					bg,
+					border,
+					accent,
+					text,
+					shadow,
+					decoration,
+					slotBg,
+					texturePath));
+		}
+
+		// Standalone .png files inside badges/ not claimed by a .json descriptor
+		for (CustomAsset png : listPngDirectory(badgesDir)) {
+			String pngName = png.filePath().getFileName().toString().toLowerCase(Locale.ROOT);
+			if (referencedTextures.contains(pngName)) {
+				continue;
+			}
+			styles.add(new ItemBadgeStyle(
+					"custom:" + png.id(),
+					png.displayName(),
+					"",
+					true,
+					0xFFFFFFFF,
+					0xFFD8CCB0,
+					0xFF38BDF8,
+					0xFF2A241E,
+					false,
+					ItemBadgeStyle.DEC_NONE,
+					false,
+					png.filePath()));
+		}
+		return List.copyOf(styles);
+	}
+
+	public static ItemBadgeStyle saveCustomBadgeStyle(Path libraryRoot, ItemBadgeStyle style) throws IOException {
+		if (libraryRoot == null || style == null) {
+			throw new IllegalArgumentException("libraryRoot and style must not be null");
+		}
+		Path badgesDir = libraryRoot.resolve("assets").resolve("badges").toAbsolutePath().normalize();
+		Files.createDirectories(badgesDir);
+
+		String baseSlug = ItemBadgeStyle.slugify(style.displayName());
+		String slug = baseSlug;
+		int suffix = 2;
+		while (Files.exists(badgesDir.resolve(slug + ".json"))) {
+			slug = baseSlug + "_" + suffix;
+			suffix++;
+		}
+		Path target = badgesDir.resolve(slug + ".json").normalize();
+		if (!target.startsWith(badgesDir)) {
+			throw new IOException("Badge style path escapes badges directory");
+		}
+
+		BadgeStyleMeta meta = new BadgeStyleMeta();
+		meta.name = style.displayName();
+		meta.usePaperColors = style.usePaperColors();
+		meta.bgColor = ItemBadgeStyle.formatArgbHex(style.bgColor());
+		meta.borderColor = ItemBadgeStyle.formatArgbHex(style.borderColor());
+		meta.accentColor = ItemBadgeStyle.formatArgbHex(style.accentColor());
+		meta.textColor = ItemBadgeStyle.formatArgbHex(style.textColor());
+		meta.textShadow = style.textShadow();
+		meta.decoration = style.decoration();
+		meta.iconSlotBg = style.iconSlotBg();
+		if (style.customTexturePath() != null && style.customTexturePath().getParent() != null
+				&& style.customTexturePath().getParent().toAbsolutePath().normalize().equals(badgesDir)) {
+			meta.texture = style.customTexturePath().getFileName().toString();
+		}
+
+		Path tmp = Files.createTempFile(badgesDir, slug + ".", ".tmp");
+		try {
+			Files.writeString(tmp, PRETTY_GSON.toJson(meta), StandardCharsets.UTF_8);
+			Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+		} finally {
+			Files.deleteIfExists(tmp);
+		}
+
+		return new ItemBadgeStyle(
+				"custom:" + slug,
+				style.displayName(),
+				"",
+				style.usePaperColors(),
+				style.bgColor(),
+				style.borderColor(),
+				style.accentColor(),
+				style.textColor(),
+				style.textShadow(),
+				style.decoration(),
+				style.iconSlotBg(),
+				style.customTexturePath());
+	}
+
+	private static BadgeStyleMeta readBadgeStyleMeta(Path jsonPath) {
+		try {
+			String raw = Files.readString(jsonPath, StandardCharsets.UTF_8);
+			if (raw == null || raw.isBlank()) {
+				return null;
+			}
+			return GSON.fromJson(raw, BadgeStyleMeta.class);
+		} catch (IOException | JsonParseException ex) {
+			return null;
+		}
 	}
 
 	public static List<StickerPack> listLocalStickerPacks(Path libraryRoot) {
@@ -235,10 +420,11 @@ public final class CustomAssetCatalog {
 				: prettifyStem(dirName);
 		String author = meta != null && meta.author != null ? meta.author.trim() : "";
 
+		Map<String, String> labels = meta != null ? meta.labels : null;
 		List<StickerAsset> assets = pngs.stream()
 				.map(a -> new StickerAsset(
 						"pack:" + dirName + "/" + a.id(),
-						a.displayName(),
+						resolveStickerLabel(a.id(), labels),
 						StickerSourceKind.FILE,
 						a.filePath(),
 						"",
@@ -296,10 +482,11 @@ public final class CustomAssetCatalog {
 			String author = packMeta != null && packMeta.author != null ? packMeta.author.trim() : "";
 
 			Path normalizedZip = zipPath.toAbsolutePath().normalize();
+			Map<String, String> labels = packMeta != null ? packMeta.labels : null;
 			List<StickerAsset> assets = pngEntries.stream()
 					.map(e -> new StickerAsset(
 							"zip:" + zipFileName + "/" + e.getName(),
-							prettifyPathStem(e.getName()),
+							resolveStickerLabel(extractPathStem(e.getName()), labels),
 							StickerSourceKind.ZIP_ENTRY,
 							normalizedZip,
 							e.getName(),
@@ -384,13 +571,26 @@ public final class CustomAssetCatalog {
 		}
 	}
 
-	private static String prettifyPathStem(String entryPath) {
+	public static String resolveStickerLabel(String stem, Map<String, String> labels) {
+		if (stem != null && labels != null) {
+			String custom = labels.get(stem);
+			if (custom != null && !custom.isBlank()) {
+				return custom.trim();
+			}
+		}
+		return prettifyStem(stem);
+	}
+
+	private static String extractPathStem(String entryPath) {
 		int slash = entryPath.lastIndexOf('/');
 		String fileName = slash >= 0 ? entryPath.substring(slash + 1) : entryPath;
-		String stem = fileName.toLowerCase(Locale.ROOT).endsWith(".png")
+		return fileName.toLowerCase(Locale.ROOT).endsWith(".png")
 				? fileName.substring(0, fileName.length() - 4)
 				: fileName;
-		return prettifyStem(stem);
+	}
+
+	private static String prettifyPathStem(String entryPath) {
+		return prettifyStem(extractPathStem(entryPath));
 	}
 
 	public static String prettifyStem(String stem) {

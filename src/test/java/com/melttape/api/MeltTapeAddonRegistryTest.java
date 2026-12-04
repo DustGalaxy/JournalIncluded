@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.melttape.core.scrapbook.ItemBadgeStyle;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import java.nio.file.Path;
 import java.util.List;
@@ -171,5 +172,61 @@ class MeltTapeAddonRegistryTest {
 		};
 		assertThrows(IllegalArgumentException.class, () -> registry.registerAddon(duplicatePackAddon));
 		assertEquals(1, registry.stickerPacks().size());
+	}
+
+	@Test
+	void registersCustomItemBadgeStylesFromAddonsAndRejectsBuiltInOverrides() {
+		MeltTapeAddonRegistry registry = new MeltTapeAddonRegistry();
+
+		MeltTapeAddon styleAddon = new MeltTapeAddon() {
+			@Override
+			public String addonId() {
+				return "badge_style_addon";
+			}
+
+			@Override
+			public String displayName() {
+				return "Badge Style Addon";
+			}
+
+			@Override
+			public void onRegister(MeltTapeAddonRegistrar registrar) {
+				registrar.registerItemBadgeStyle(new ItemBadgeStyle(
+						"addon:crimson_seal",
+						"Crimson Seal",
+						"",
+						false,
+						0xEE450A0A,
+						0xFFF87171,
+						0xFFFCA5A5,
+						0xFFFEF2F2,
+						true,
+						ItemBadgeStyle.DEC_DOUBLE_BORDER,
+						true,
+						null));
+			}
+		};
+
+		registry.registerAddon(styleAddon);
+		assertEquals(1, registry.itemBadgeStyles().size());
+		assertEquals("addon:crimson_seal", registry.itemBadgeStyles().iterator().next().id());
+
+		MeltTapeAddon builtInOverrideAddon = new MeltTapeAddon() {
+			@Override
+			public String addonId() {
+				return "override_addon";
+			}
+
+			@Override
+			public String displayName() {
+				return "Override Addon";
+			}
+
+			@Override
+			public void onRegister(MeltTapeAddonRegistrar registrar) {
+				registrar.registerItemBadgeStyle(ItemBadgeStyle.GOLD_RELIC);
+			}
+		};
+		assertThrows(IllegalArgumentException.class, () -> registry.registerAddon(builtInOverrideAddon));
 	}
 }

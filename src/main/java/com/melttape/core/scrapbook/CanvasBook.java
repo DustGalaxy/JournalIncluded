@@ -1,8 +1,10 @@
 package com.melttape.core.scrapbook;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Multi-page living scrapbook model organized in 2-page spreads.
@@ -65,6 +67,42 @@ public final class CanvasBook {
 		}
 		sanitize();
 		return true;
+	}
+
+	public boolean isSpreadEmpty(int spreadIndex) {
+		return spreadWidgetCount(spreadIndex) == 0 && spreadStrokeCount(spreadIndex) == 0;
+	}
+
+	public int spreadWidgetCount(int spreadIndex) {
+		if (spreadIndex < 0 || spreadIndex >= spreadCount()) {
+			return 0;
+		}
+		int count = 0;
+		int leftIdx = spreadIndex * 2;
+		int rightIdx = leftIdx + 1;
+		if (leftIdx < this.pages.size()) {
+			count += this.pages.get(leftIdx).widgets.size();
+		}
+		if (rightIdx < this.pages.size()) {
+			count += this.pages.get(rightIdx).widgets.size();
+		}
+		return count;
+	}
+
+	public int spreadStrokeCount(int spreadIndex) {
+		if (spreadIndex < 0 || spreadIndex >= spreadCount()) {
+			return 0;
+		}
+		int count = 0;
+		int leftIdx = spreadIndex * 2;
+		int rightIdx = leftIdx + 1;
+		if (leftIdx < this.pages.size()) {
+			count += this.pages.get(leftIdx).strokes.size();
+		}
+		if (rightIdx < this.pages.size()) {
+			count += this.pages.get(rightIdx).strokes.size();
+		}
+		return count;
 	}
 
 	public void addWidget(int pageIndex, CanvasWidget widget) {
@@ -163,6 +201,14 @@ public final class CanvasBook {
 		return true;
 	}
 
+	public boolean removeStrokesByIds(int pageIndex, java.util.Collection<String> strokeIds) {
+		if (strokeIds == null || strokeIds.isEmpty()) {
+			return false;
+		}
+		ScrapbookPage target = page(pageIndex);
+		return target.strokes.removeIf(s -> s.id != null && strokeIds.contains(s.id));
+	}
+
 	public CanvasBook copy() {
 		CanvasBook copy = new CanvasBook();
 		copy.coverStyleId = this.coverStyleId;
@@ -177,8 +223,30 @@ public final class CanvasBook {
 		return copy;
 	}
 
+	public boolean containsWidgetOrStrokeId(String id) {
+		if (id == null || id.isBlank()) {
+			return false;
+		}
+		for (ScrapbookPage page : this.pages) {
+			if (page == null) {
+				continue;
+			}
+			for (CanvasWidget w : page.widgets) {
+				if (id.equals(w.id)) {
+					return true;
+				}
+			}
+			for (DrawStroke s : page.strokes) {
+				if (id.equals(s.id)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	/**
-	 * Ensures at least one 2-page spread, even page count, contiguous page indices, and valid children.
+	 * Ensures at least one 2-page spread, even page count, contiguous page indices, unique IDs, and valid children.
 	 */
 	public void sanitize() {
 		this.coverStyleId = this.coverStyleId == null ? "" : this.coverStyleId.trim();
@@ -195,8 +263,34 @@ public final class CanvasBook {
 		while (cleaned.size() < 2 || cleaned.size() % 2 != 0) {
 			cleaned.add(new ScrapbookPage(cleaned.size()));
 		}
+		Set<String> seenIds = new HashSet<>();
 		for (int i = 0; i < cleaned.size(); i++) {
-			cleaned.get(i).pageIndex = i;
+			ScrapbookPage page = cleaned.get(i);
+			page.pageIndex = i;
+			for (CanvasWidget w : page.widgets) {
+				if (w.id == null || w.id.isBlank() || !seenIds.add(w.id)) {
+					String base = (w.id == null || w.id.isBlank()) ? "w" : w.id;
+					int suffix = 2;
+					String candidate = base + "_" + suffix;
+					while (!seenIds.add(candidate)) {
+						suffix++;
+						candidate = base + "_" + suffix;
+					}
+					w.id = candidate;
+				}
+			}
+			for (DrawStroke s : page.strokes) {
+				if (s.id == null || s.id.isBlank() || !seenIds.add(s.id)) {
+					String base = (s.id == null || s.id.isBlank()) ? "s" : s.id;
+					int suffix = 2;
+					String candidate = base + "_" + suffix;
+					while (!seenIds.add(candidate)) {
+						suffix++;
+						candidate = base + "_" + suffix;
+					}
+					s.id = candidate;
+				}
+			}
 		}
 		this.pages = cleaned;
 	}

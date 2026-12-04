@@ -37,6 +37,13 @@ public final class AlbumSessionController {
 	public static final double MIN_WIDGET_WIDTH = 0.08;
 	public static final double MIN_WIDGET_HEIGHT = 0.06;
 
+	public static final String ITEM_MODE_BADGE = "badge";
+	public static final String ITEM_MODE_ICON_ONLY = "icon_only";
+	private static final double DEFAULT_BADGE_W = 0.48;
+	private static final double DEFAULT_BADGE_H = 0.12;
+	private static final double DEFAULT_ICON_ONLY_W = 0.11;
+	private static final double DEFAULT_ICON_ONLY_H = 0.09;
+
 	public enum ViewMode {
 		MOMENTS,
 		STORY_BOOK
@@ -45,7 +52,8 @@ public final class AlbumSessionController {
 	public enum Tool {
 		SELECT,
 		PEN,
-		ARROW
+		ARROW,
+		ERASER
 	}
 
 	private final CrossInstanceLibrary library;
@@ -468,6 +476,18 @@ public final class AlbumSessionController {
 		return true;
 	}
 
+	public boolean isCurrentSpreadEmpty() {
+		return this.activeBook.isSpreadEmpty(this.spreadIndex);
+	}
+
+	public int currentSpreadWidgetCount() {
+		return this.activeBook.spreadWidgetCount(this.spreadIndex);
+	}
+
+	public int currentSpreadStrokeCount() {
+		return this.activeBook.spreadStrokeCount(this.spreadIndex);
+	}
+
 	public void prevSpread() {
 		if (this.spreadIndex > 0) {
 			this.spreadIndex--;
@@ -481,13 +501,35 @@ public final class AlbumSessionController {
 	}
 
 	public String nextWidgetId(String prefix) {
-		return (prefix == null ? "w" : prefix) + "_" + this.widgetSeq.incrementAndGet();
+		String safePrefix = (prefix == null || prefix.isBlank()) ? "w" : prefix.trim();
+		String candidate;
+		do {
+			candidate = safePrefix + "_" + this.widgetSeq.incrementAndGet();
+		} while (this.activeBook != null && this.activeBook.containsWidgetOrStrokeId(candidate));
+		return candidate;
 	}
 
 	public void addWidget(int pageIndex, CanvasWidget widget) {
-		this.activeBook.addWidget(pageIndex, widget);
-		this.selectedWidgetId = widget.id;
+		CanvasWidget toAdd = widget.copy();
+		if (toAdd.id == null || toAdd.id.isBlank()
+				|| (this.activeBook != null && this.activeBook.containsWidgetOrStrokeId(toAdd.id))) {
+			toAdd.id = nextWidgetId(toAdd.typeId == null || toAdd.typeId.isBlank() ? "w" : toAdd.typeId);
+		}
+		this.activeBook.addWidget(pageIndex, toAdd);
+		this.selectedWidgetId = toAdd.id;
 		commitBookMutation();
+	}
+
+	public static double clampWidgetX(double nx, double width) {
+		double w = Math.max(CanvasWidget.MIN_SIZE, Math.min(CanvasWidget.MAX_SIZE, width));
+		double keep = Math.min(0.10, w * 0.45);
+		return Math.max(Math.max(-0.95, -(w - keep)), Math.min(1.0 - keep, nx));
+	}
+
+	public static double clampWidgetY(double ny, double height) {
+		double h = Math.max(CanvasWidget.MIN_SIZE, Math.min(CanvasWidget.MAX_SIZE, height));
+		double keep = Math.min(0.10, h * 0.45);
+		return Math.max(Math.max(-0.95, -(h - keep)), Math.min(1.0 - keep, ny));
 	}
 
 	public void moveWidget(int pageIndex, String widgetId, double nx, double ny) {
@@ -496,8 +538,8 @@ public final class AlbumSessionController {
 			return;
 		}
 		CanvasWidget copy = found.get().copy();
-		copy.x = Math.max(0.0, Math.min(1.0 - copy.width, nx));
-		copy.y = Math.max(0.0, Math.min(1.0 - copy.height, ny));
+		copy.x = clampWidgetX(nx, copy.width);
+		copy.y = clampWidgetY(ny, copy.height);
 		this.activeBook.updateWidget(pageIndex, copy);
 		this.dirty = true;
 	}
@@ -514,24 +556,32 @@ public final class AlbumSessionController {
 		double newX;
 		double newW;
 		if (dragLeft) {
-			double right = Math.min(1.0, origX + origW);
-			newX = Math.max(0.0, Math.min(right - MIN_WIDGET_WIDTH, origX + dxNorm));
-			newW = Math.max(MIN_WIDGET_WIDTH, right - newX);
+			double right = origX + origW;
+			newX = Math.max(-0.95, Math.min(right - MIN_WIDGET_WIDTH, origX + dxNorm));
+			newW = Math.max(MIN_WIDGET_WIDTH, Math.min(CanvasWidget.MAX_SIZE, right - newX));
+			if (right - newX > CanvasWidget.MAX_SIZE) {
+				newX = right - CanvasWidget.MAX_SIZE;
+			}
 		} else {
-			newX = Math.max(0.0, origX);
-			newW = Math.max(MIN_WIDGET_WIDTH, Math.min(1.0 - newX, origW + dxNorm));
+			newX = origX;
+			newW = Math.max(MIN_WIDGET_WIDTH, Math.min(CanvasWidget.MAX_SIZE, origW + dxNorm));
 		}
+		newX = clampWidgetX(newX, newW);
 
 		double newY;
 		double newH;
 		if (dragTop) {
-			double bottom = Math.min(1.0, origY + origH);
-			newY = Math.max(0.0, Math.min(bottom - MIN_WIDGET_HEIGHT, origY + dyNorm));
-			newH = Math.max(MIN_WIDGET_HEIGHT, bottom - newY);
+			double bottom = origY + origH;
+			newY = Math.max(-0.95, Math.min(bottom - MIN_WIDGET_HEIGHT, origY + dyNorm));
+			newH = Math.max(MIN_WIDGET_HEIGHT, Math.min(CanvasWidget.MAX_SIZE, bottom - newY));
+			if (bottom - newY > CanvasWidget.MAX_SIZE) {
+				newY = bottom - CanvasWidget.MAX_SIZE;
+			}
 		} else {
-			newY = Math.max(0.0, origY);
-			newH = Math.max(MIN_WIDGET_HEIGHT, Math.min(1.0 - newY, origH + dyNorm));
+			newY = origY;
+			newH = Math.max(MIN_WIDGET_HEIGHT, Math.min(CanvasWidget.MAX_SIZE, origH + dyNorm));
 		}
+		newY = clampWidgetY(newY, newH);
 		return new NormalizedBounds(newX, newY, newW, newH);
 	}
 
@@ -541,8 +591,10 @@ public final class AlbumSessionController {
 			return;
 		}
 		CanvasWidget copy = found.get().copy();
-		copy.width = Math.max(MIN_WIDGET_WIDTH, Math.min(1.0 - copy.x, nw));
-		copy.height = Math.max(MIN_WIDGET_HEIGHT, Math.min(1.0 - copy.y, nh));
+		copy.width = Math.max(MIN_WIDGET_WIDTH, Math.min(CanvasWidget.MAX_SIZE, nw));
+		copy.height = Math.max(MIN_WIDGET_HEIGHT, Math.min(CanvasWidget.MAX_SIZE, nh));
+		copy.x = clampWidgetX(copy.x, copy.width);
+		copy.y = clampWidgetY(copy.y, copy.height);
 		this.activeBook.updateWidget(pageIndex, copy);
 		this.dirty = true;
 	}
@@ -559,12 +611,12 @@ public final class AlbumSessionController {
 			return;
 		}
 		CanvasWidget copy = found.get().copy();
-		double clampedX = Math.max(0.0, Math.min(1.0 - MIN_WIDGET_WIDTH, nx));
-		double clampedY = Math.max(0.0, Math.min(1.0 - MIN_WIDGET_HEIGHT, ny));
-		copy.x = clampedX;
-		copy.y = clampedY;
-		copy.width = Math.max(MIN_WIDGET_WIDTH, Math.min(1.0 - clampedX, nw));
-		copy.height = Math.max(MIN_WIDGET_HEIGHT, Math.min(1.0 - clampedY, nh));
+		double clampedW = Math.max(MIN_WIDGET_WIDTH, Math.min(CanvasWidget.MAX_SIZE, nw));
+		double clampedH = Math.max(MIN_WIDGET_HEIGHT, Math.min(CanvasWidget.MAX_SIZE, nh));
+		copy.width = clampedW;
+		copy.height = clampedH;
+		copy.x = clampWidgetX(nx, clampedW);
+		copy.y = clampWidgetY(ny, clampedH);
 		this.activeBook.updateWidget(pageIndex, copy);
 		this.dirty = true;
 	}
@@ -615,8 +667,8 @@ public final class AlbumSessionController {
 			return false;
 		}
 		CanvasWidget moved = found.get().copy();
-		moved.x = Math.max(0.0, Math.min(1.0 - moved.width, nx));
-		moved.y = Math.max(0.0, Math.min(1.0 - moved.height, ny));
+		moved.x = clampWidgetX(nx, moved.width);
+		moved.y = clampWidgetY(ny, moved.height);
 		this.activeBook.removeWidget(fromPage, widgetId);
 		this.activeBook.addWidget(toPage, moved);
 		this.selectedWidgetId = moved.id;
@@ -669,6 +721,20 @@ public final class AlbumSessionController {
 		this.dirty = true;
 	}
 
+	public static float snapRotation(float rawDeg) {
+		if (Float.isNaN(rawDeg) || Float.isInfinite(rawDeg)) {
+			return 0.0f;
+		}
+		float normalized = ((rawDeg % 360.0f) + 540.0f) % 360.0f - 180.0f;
+		float[] targets = {-180.0f, -135.0f, -90.0f, -45.0f, 0.0f, 45.0f, 90.0f, 135.0f, 180.0f};
+		for (float target : targets) {
+			if (Math.abs(normalized - target) <= 4.0f) {
+				return target == -180.0f ? 180.0f : target;
+			}
+		}
+		return normalized;
+	}
+
 	public void setWidgetFrame(int pageIndex, String widgetId, String frameId) {
 		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
 		if (found.isEmpty()) {
@@ -690,6 +756,110 @@ public final class AlbumSessionController {
 		copy.properties.put("kind", "sign".equals(current) ? "book" : "sign");
 		this.activeBook.updateWidget(pageIndex, copy);
 		commitBookMutation();
+	}
+
+	public void setItemChipStyle(int pageIndex, String widgetId, String styleId) {
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty()) {
+			return;
+		}
+		CanvasWidget copy = found.get().copy();
+		copy.frameId = styleId == null || styleId.isBlank() ? "classic" : styleId.trim();
+		if (ITEM_MODE_ICON_ONLY.equalsIgnoreCase(copy.properties.get("displayMode"))) {
+			applyItemChipDisplayMode(copy, ITEM_MODE_BADGE);
+		}
+		this.activeBook.updateWidget(pageIndex, copy);
+		commitBookMutation();
+	}
+
+	public void setItemChipDisplayMode(int pageIndex, String widgetId, String displayMode) {
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty()) {
+			return;
+		}
+		CanvasWidget copy = found.get().copy();
+		applyItemChipDisplayMode(copy, displayMode);
+		this.activeBook.updateWidget(pageIndex, copy);
+		commitBookMutation();
+	}
+
+	public void toggleItemChipDisplayMode(int pageIndex, String widgetId) {
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty()) {
+			return;
+		}
+		String current = found.get().properties.getOrDefault("displayMode", ITEM_MODE_BADGE);
+		String next = ITEM_MODE_ICON_ONLY.equalsIgnoreCase(current) ? ITEM_MODE_BADGE : ITEM_MODE_ICON_ONLY;
+		setItemChipDisplayMode(pageIndex, widgetId, next);
+	}
+
+	public void updateItemChipDescription(int pageIndex, String widgetId, String description) {
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty()) {
+			return;
+		}
+		CanvasWidget copy = found.get().copy();
+		String trimmed = description == null ? "" : description.trim();
+		if (trimmed.isEmpty()) {
+			copy.properties.remove("description");
+		} else {
+			copy.properties.put("description", trimmed);
+		}
+		this.activeBook.updateWidget(pageIndex, copy);
+		commitBookMutation();
+	}
+
+	public void replaceItemChipData(int pageIndex, String widgetId, java.util.Map<String, String> itemProps) {
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty() || itemProps == null) {
+			return;
+		}
+		CanvasWidget copy = found.get().copy();
+		copy.properties.remove("itemStackJson");
+		copy.properties.remove("tooltipLines");
+		copy.properties.remove("itemCount");
+		for (java.util.Map.Entry<String, String> entry : itemProps.entrySet()) {
+			if (entry.getKey() != null && !entry.getKey().isBlank() && entry.getValue() != null) {
+				copy.properties.put(entry.getKey().trim(), entry.getValue());
+			}
+		}
+		this.activeBook.updateWidget(pageIndex, copy);
+		commitBookMutation();
+	}
+
+	private static void applyItemChipDisplayMode(CanvasWidget copy, String displayMode) {
+		String target = ITEM_MODE_ICON_ONLY.equalsIgnoreCase(displayMode) ? ITEM_MODE_ICON_ONLY : ITEM_MODE_BADGE;
+		String current = ITEM_MODE_ICON_ONLY.equalsIgnoreCase(copy.properties.get("displayMode"))
+				? ITEM_MODE_ICON_ONLY : ITEM_MODE_BADGE;
+		copy.properties.put("displayMode", target);
+		if (target.equals(current)) {
+			return;
+		}
+		if (ITEM_MODE_ICON_ONLY.equals(target)) {
+			copy.properties.put("savedBadgeW", Double.toString(copy.width));
+			copy.properties.put("savedBadgeH", Double.toString(copy.height));
+			copy.width = DEFAULT_ICON_ONLY_W;
+			copy.height = DEFAULT_ICON_ONLY_H;
+		} else {
+			double w = parseDoubleOr(copy.properties.get("savedBadgeW"), DEFAULT_BADGE_W);
+			double h = parseDoubleOr(copy.properties.get("savedBadgeH"), DEFAULT_BADGE_H);
+			copy.width = Math.max(MIN_WIDGET_WIDTH, Math.min(1.0, w));
+			copy.height = Math.max(MIN_WIDGET_HEIGHT, Math.min(1.0, h));
+		}
+		copy.x = clampWidgetX(copy.x, copy.width);
+		copy.y = clampWidgetY(copy.y, copy.height);
+	}
+
+	private static double parseDoubleOr(String raw, double fallback) {
+		if (raw == null || raw.isBlank()) {
+			return fallback;
+		}
+		try {
+			double val = Double.parseDouble(raw.trim());
+			return Double.isFinite(val) ? val : fallback;
+		} catch (NumberFormatException ex) {
+			return fallback;
+		}
 	}
 
 	public BookCoverStyle activeCoverStyle() {
@@ -758,6 +928,17 @@ public final class AlbumSessionController {
 		}
 	}
 
+	public boolean eraseStrokesByIds(int pageIndex, Collection<String> strokeIds, boolean commit) {
+		if (!this.activeBook.removeStrokesByIds(pageIndex, strokeIds)) {
+			return false;
+		}
+		this.dirty = true;
+		if (commit) {
+			commitBookMutation();
+		}
+		return true;
+	}
+
 	public void deleteSelectedWidget() {
 		if (this.selectedWidgetId.isEmpty()) {
 			return;
@@ -777,8 +958,41 @@ public final class AlbumSessionController {
 			return;
 		}
 		CanvasWidget copy = found.get().copy();
-		boolean collapsed = "true".equalsIgnoreCase(copy.properties.get("collapsed"));
-		copy.properties.put("collapsed", Boolean.toString(!collapsed));
+		PipNoteData updated = PipNoteData.fromProperties(copy.properties)
+				.withCollapsed(!"true".equalsIgnoreCase(copy.properties.get("collapsed")));
+		copy.properties.clear();
+		copy.properties.putAll(updated.toProperties());
+		this.activeBook.updateWidget(pageIndex, copy);
+		commitBookMutation();
+	}
+
+	public void updatePipNoteData(int pageIndex, String widgetId, PipNoteData data) {
+		if (data == null) {
+			return;
+		}
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty()) {
+			return;
+		}
+		CanvasWidget copy = found.get().copy();
+		copy.properties.clear();
+		copy.properties.putAll(data.toProperties());
+		this.activeBook.updateWidget(pageIndex, copy);
+		commitBookMutation();
+	}
+
+	public void setWidgetFrame(int pageIndex, String widgetId, String frameId, String embeddedHash) {
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty()) {
+			return;
+		}
+		CanvasWidget copy = found.get().copy();
+		copy.frameId = (frameId == null || frameId.isBlank()) ? "polaroid" : frameId.trim();
+		if (embeddedHash != null && !embeddedHash.isBlank()) {
+			copy.properties.put("frameEmbeddedHash", embeddedHash.trim());
+		} else {
+			copy.properties.remove("frameEmbeddedHash");
+		}
 		this.activeBook.updateWidget(pageIndex, copy);
 		commitBookMutation();
 	}
@@ -866,6 +1080,52 @@ public final class AlbumSessionController {
 		ScrapbookEntryMetadata meta = entryOpt.get();
 		meta.title = newTitle.trim();
 		persistEntryMetadata(meta);
+	}
+
+	public void updateSelectedEntryCaption(String caption) {
+		Optional<ScrapbookEntryMetadata> entryOpt = selectedEntry();
+		if (entryOpt.isEmpty()) {
+			return;
+		}
+		ScrapbookEntryMetadata meta = entryOpt.get();
+		meta.caption = caption == null ? "" : caption.trim();
+		persistEntryMetadata(meta);
+	}
+
+	public void updateSelectedEntryTags(String commaSeparatedTags) {
+		Optional<ScrapbookEntryMetadata> entryOpt = selectedEntry();
+		if (entryOpt.isEmpty()) {
+			return;
+		}
+		ScrapbookEntryMetadata meta = entryOpt.get();
+		List<String> parsed = new ArrayList<>();
+		if (commaSeparatedTags != null && !commaSeparatedTags.isBlank()) {
+			for (String token : commaSeparatedTags.split("[,;]")) {
+				String clean = token.trim();
+				if (clean.startsWith("#")) {
+					clean = clean.substring(1).trim();
+				}
+				if (!clean.isEmpty()) {
+					parsed.add(clean);
+				}
+			}
+		}
+		meta.tags = parsed;
+		meta.sanitize();
+		persistEntryMetadata(meta);
+	}
+
+	public List<StoryCollection> storiesContainingEntry(String entryId) {
+		if (entryId == null || entryId.isBlank()) {
+			return List.of();
+		}
+		List<StoryCollection> matched = new ArrayList<>();
+		for (StoryCollection story : this.stories) {
+			if (story.entryIds != null && story.entryIds.contains(entryId)) {
+				matched.add(story);
+			}
+		}
+		return List.copyOf(matched);
 	}
 
 	public StoryCollection createStory(String title) {

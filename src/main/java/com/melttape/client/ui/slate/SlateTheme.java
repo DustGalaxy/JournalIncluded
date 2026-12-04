@@ -363,7 +363,7 @@ public final class SlateTheme {
 			int ribbonColor) {
 		int bodyColor = ribbonColor | 0xFF000000;
 		int halfW = 4;
-		int len = 13;
+		int len = 10;
 		// Soft drop shadow behind ribbon
 		graphics.fill(centerX - halfW + 1, topY + 1, centerX + halfW + 2, topY + len - 2, 0x44000000);
 		// Main silk ribbon body
@@ -372,7 +372,7 @@ public final class SlateTheme {
 		graphics.fill(centerX - halfW, topY + len - 3, centerX - 1, topY + len, bodyColor);
 		graphics.fill(centerX + 1, topY + len - 3, centerX + halfW, topY + len, bodyColor);
 		// Subtle center sheen
-		graphics.fill(centerX - 1, topY, centerX, topY + len - 4, 0x33FFFFFF);
+		graphics.fill(centerX - 1, topY, centerX, topY + len - 3, 0x33FFFFFF);
 	}
 
 	private static void drawPaperPattern(
@@ -410,6 +410,26 @@ public final class SlateTheme {
 		}
 	}
 
+	public static void drawDot(
+			GuiGraphicsExtractor graphics,
+			int cx,
+			int cy,
+			int diameter,
+			int argb) {
+		int size = Math.max(1, diameter);
+		int half = size / 2;
+		int x0 = cx - half;
+		int y0 = cy - half;
+		if (size <= 2) {
+			graphics.fill(x0, y0, x0 + size, y0 + size, argb);
+			return;
+		}
+		int x1 = x0 + size;
+		int y1 = y0 + size;
+		graphics.fill(x0 + 1, y0, x1 - 1, y1, argb);
+		graphics.fill(x0, y0 + 1, x1, y1 - 1, argb);
+	}
+
 	public static void drawLine(
 			GuiGraphicsExtractor graphics,
 			int x0,
@@ -423,14 +443,13 @@ public final class SlateTheme {
 		int sx = x0 < x1 ? 1 : -1;
 		int sy = y0 < y1 ? 1 : -1;
 		int err = dx - dy;
-		int half = Math.max(0, thickness / 2);
 		int size = Math.max(1, thickness);
 
 		int cx = x0;
 		int cy = y0;
 		int guard = 0;
 		while (guard++ < 4096) {
-			graphics.fill(cx - half, cy - half, cx - half + size, cy - half + size, argb);
+			drawDot(graphics, cx, cy, size, argb);
 			if (cx == x1 && cy == y1) {
 				break;
 			}

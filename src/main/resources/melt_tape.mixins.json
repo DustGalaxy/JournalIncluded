@@ -3,6 +3,11 @@
   "package": "com.melttape.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "AbstractSignEditScreenMixin",
+    "BookEditScreenMixin",
+    "BookViewScreenMixin",
+    "BossHealthOverlayMixin",
+    "ClientAdvancementsMixin",
     "GameRendererCaptureMixin"
   ],
   "injectors": {

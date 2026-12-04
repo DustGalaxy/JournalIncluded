@@ -1,5 +1,6 @@
 package com.melttape.api;
 
+import com.melttape.core.scrapbook.ItemBadgeStyle;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -15,6 +16,7 @@ public final class MeltTapeAddonRegistry {
 	private final Map<String, TimelineFilterContributor> timelineFilters = new LinkedHashMap<>();
 	private final Map<String, MediaExporter> exporters = new LinkedHashMap<>();
 	private final Map<String, StickerPackDescriptor> stickerPacks = new LinkedHashMap<>();
+	private final Map<String, ItemBadgeStyle> itemBadgeStyles = new LinkedHashMap<>();
 
 	public MeltTapeAddonRegistry() {
 		registerBuiltInWidgetTypes();
@@ -51,6 +53,7 @@ public final class MeltTapeAddonRegistry {
 		Map<String, TimelineFilterContributor> stagedFilters = new LinkedHashMap<>();
 		Map<String, MediaExporter> stagedExporters = new LinkedHashMap<>();
 		Map<String, StickerPackDescriptor> stagedStickerPacks = new LinkedHashMap<>();
+		Map<String, ItemBadgeStyle> stagedBadgeStyles = new LinkedHashMap<>();
 
 		MeltTapeAddonRegistrar registrar = new MeltTapeAddonRegistrar() {
 			@Override
@@ -101,6 +104,20 @@ public final class MeltTapeAddonRegistry {
 				}
 				stagedStickerPacks.put(id, pack);
 			}
+
+			@Override
+			public void registerItemBadgeStyle(ItemBadgeStyle style) {
+				if (style == null) {
+					throw new IllegalArgumentException("ItemBadgeStyle must not be null");
+				}
+				String id = requireNonBlank(style.id(), "styleId");
+				if (ItemBadgeStyle.findBuiltIn(id).isPresent()
+						|| itemBadgeStyles.containsKey(id)
+						|| stagedBadgeStyles.containsKey(id)) {
+					throw new IllegalArgumentException("Duplicate item badge styleId: " + id);
+				}
+				stagedBadgeStyles.put(id, style);
+			}
 		};
 
 		addon.onRegister(registrar);
@@ -110,6 +127,7 @@ public final class MeltTapeAddonRegistry {
 		this.timelineFilters.putAll(stagedFilters);
 		this.exporters.putAll(stagedExporters);
 		this.stickerPacks.putAll(stagedStickerPacks);
+		this.itemBadgeStyles.putAll(stagedBadgeStyles);
 	}
 
 	private void registerWidgetTypeInternal(WidgetTypeDescriptor descriptor) {
@@ -159,6 +177,10 @@ public final class MeltTapeAddonRegistry {
 
 	public synchronized Collection<StickerPackDescriptor> stickerPacks() {
 		return Collections.unmodifiableCollection(this.stickerPacks.values());
+	}
+
+	public synchronized Collection<ItemBadgeStyle> itemBadgeStyles() {
+		return Collections.unmodifiableList(new java.util.ArrayList<>(this.itemBadgeStyles.values()));
 	}
 
 	private static String requireNonBlank(String value, String fieldName) {

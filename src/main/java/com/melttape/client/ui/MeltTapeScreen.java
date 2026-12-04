@@ -2,6 +2,7 @@ package com.melttape.client.ui;
 
 import com.melttape.MeltTapeClientMod;
 import com.melttape.client.capture.ClientCaptureController;
+import com.melttape.client.ui.book.AdvancementFilterOverlay;
 import com.melttape.client.ui.book.PageFlipAnimator;
 import com.melttape.client.ui.context.ContextMenuOverlay;
 import com.melttape.client.ui.media.JournalSounds;
@@ -10,6 +11,7 @@ import com.melttape.client.ui.media.SbClipTexturePlayer;
 import com.melttape.client.ui.panels.BookCanvasPanel;
 import com.melttape.client.ui.panels.SettingsPanel;
 import com.melttape.client.ui.panels.TimelineRailPanel;
+import com.melttape.client.ui.slate.ConfirmDialogOverlay;
 import com.melttape.client.ui.slate.InlineTextEditor;
 import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.config.CaptureHudMode;
@@ -19,7 +21,14 @@ import com.melttape.core.scrapbook.BookLayoutCalculator;
 import com.melttape.core.scrapbook.BookLayoutCalculator.DraftCLayout;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.storage.CrossInstanceLibrary;
+import com.melttape.core.storage.CustomAssetImporter;
+import com.melttape.core.storage.CustomAssetImporter.TargetKind;
+import com.melttape.core.storage.StoryBundleArchive;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -41,6 +50,8 @@ public final class MeltTapeScreen extends Screen {
 	private final PageMusicPlayer musicPlayer = new PageMusicPlayer();
 	private final PageFlipAnimator flipAnimator = new PageFlipAnimator();
 	private final InlineTextEditor inlineEditor = new InlineTextEditor();
+	private final ConfirmDialogOverlay confirmDialog = new ConfirmDialogOverlay();
+	private final AdvancementFilterOverlay advancementFilter = new AdvancementFilterOverlay();
 
 	private DraftCLayout layout;
 	private long lastFrameMs = System.currentTimeMillis();
@@ -73,12 +84,28 @@ public final class MeltTapeScreen extends Screen {
 		return this.bookPanel;
 	}
 
+	public AlbumSessionController controller() {
+		return this.controller;
+	}
+
 	public ContextMenuOverlay contextMenu() {
 		return this.contextMenu;
 	}
 
 	public TimelineRailPanel timelinePanel() {
 		return this.timelinePanel;
+	}
+
+	public ConfirmDialogOverlay confirmDialog() {
+		return this.confirmDialog;
+	}
+
+	public SettingsPanel settingsPanel() {
+		return this.settingsPanel;
+	}
+
+	public AdvancementFilterOverlay advancementFilter() {
+		return this.advancementFilter;
 	}
 
 	@Override
@@ -113,8 +140,9 @@ public final class MeltTapeScreen extends Screen {
 			this.settingsPanel.render(graphics, this.font, this.layout, this.controller,
 					this.flipAnimator, mouseX, mouseY);
 		} else {
+			boolean allowTooltips = !this.contextMenu.isOpen() && !this.inlineEditor.isActive() && !this.confirmDialog.isOpen();
 			this.bookPanel.render(graphics, this.font, this.layout, this.controller,
-					this.clipPlayer, this.musicPlayer, this.flipAnimator, mouseX, mouseY);
+					this.clipPlayer, this.musicPlayer, this.flipAnimator, allowTooltips, mouseX, mouseY);
 		}
 
 		// Render bottom horizontal dot-timeline + floating Focus Fan above the lower book edge
@@ -128,9 +156,11 @@ public final class MeltTapeScreen extends Screen {
 			renderTimelineDragGhost(graphics, mouseX, mouseY);
 		}
 
-		// Render context menu & inline editor last so they sit above every widget and handle
+		// Render context menu, inline editor, confirm dialog & advancement filter last so they sit above every widget
 		this.contextMenu.render(graphics, this.font, mouseX, mouseY);
 		this.inlineEditor.render(graphics, this.font, this.width, this.height, mouseX, mouseY);
+		this.confirmDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY);
+		this.advancementFilter.render(graphics, this.font, this.width, this.height, mouseX, mouseY);
 	}
 
 	private void renderTimelineDragGhost(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
@@ -187,6 +217,12 @@ public final class MeltTapeScreen extends Screen {
 		double my = event.y();
 		int button = event.button();
 
+		if (this.advancementFilter.isOpen()) {
+			return this.advancementFilter.mouseClicked(mx, my, button);
+		}
+		if (this.confirmDialog.isOpen()) {
+			return this.confirmDialog.mouseClicked(mx, my, button);
+		}
 		if (this.inlineEditor.isActive()) {
 			return this.inlineEditor.mouseClicked(mx, my, button);
 		}
@@ -225,13 +261,13 @@ public final class MeltTapeScreen extends Screen {
 
 		if (this.controller.isSettingsOpen()) {
 			if (this.settingsPanel.mouseClicked(mx, my, button, this, this.controller, this.flipAnimator,
-					this.contextMenu, this.font, this.width, this.height)) {
+					this.contextMenu, this.advancementFilter, this.font, this.width, this.height)) {
 				return true;
 			}
 		} else {
 			if (this.bookPanel.mouseClicked(mx, my, button, doubleClick, this, this.layout, this.controller,
 					this.clipPlayer, this.musicPlayer, this.flipAnimator, this.inlineEditor,
-					this.contextMenu, this.font, this.width, this.height)) {
+					this.contextMenu, this.confirmDialog, this.font, this.width, this.height)) {
 				return true;
 			}
 		}
@@ -240,6 +276,9 @@ public final class MeltTapeScreen extends Screen {
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+		if (this.confirmDialog.isOpen()) {
+			return true;
+		}
 		if (this.timelinePanel.mouseDragged(event.x(), event.y())) {
 			return true;
 		}
@@ -252,6 +291,9 @@ public final class MeltTapeScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
+		if (this.confirmDialog.isOpen()) {
+			return true;
+		}
 		if (this.timelinePanel.isActivelyDragging()) {
 			String dragId = this.timelinePanel.draggingEntryId();
 			this.timelinePanel.clearDrag();
@@ -289,6 +331,12 @@ public final class MeltTapeScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+		if (this.advancementFilter.isOpen()) {
+			return this.advancementFilter.mouseScrolled(mouseX, mouseY, verticalAmount);
+		}
+		if (this.confirmDialog.isOpen()) {
+			return true;
+		}
 		if (!this.controller.isSettingsOpen() && this.bookPanel.mouseScrolled(mouseX, mouseY, verticalAmount)) {
 			return true;
 		}
@@ -301,12 +349,38 @@ public final class MeltTapeScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		int key = event.key();
+		if (this.advancementFilter.isOpen()) {
+			return this.advancementFilter.keyPressed(event);
+		}
+		if (this.confirmDialog.isOpen()) {
+			return this.confirmDialog.keyPressed(event);
+		}
 		if (this.inlineEditor.isActive()) {
 			return this.inlineEditor.keyPressed(event);
 		}
 		if (key == InputConstants.KEY_ESCAPE) {
+			if (this.bookPanel.isFrameStylePickerOpen()) {
+				this.bookPanel.closeFrameStylePicker();
+				return true;
+			}
+			if (this.bookPanel.isDeskPileOpen()) {
+				this.bookPanel.closeDeskPile();
+				return true;
+			}
+			if (this.bookPanel.isBadgeStylePickerOpen()) {
+				this.bookPanel.closeBadgeStylePicker();
+				return true;
+			}
+			if (this.bookPanel.isInkColorPickerOpen()) {
+				this.bookPanel.closeInkColorPicker();
+				return true;
+			}
 			if (this.bookPanel.isStickerPickerOpen()) {
 				this.bookPanel.closeStickerPicker();
+				return true;
+			}
+			if (this.bookPanel.isStyleBookmarkDrawerOpen()) {
+				this.bookPanel.closeStyleBookmarkDrawer();
 				return true;
 			}
 			if (this.contextMenu.isOpen()) {
@@ -361,6 +435,15 @@ public final class MeltTapeScreen extends Screen {
 
 	@Override
 	public boolean charTyped(CharacterEvent event) {
+		if (this.advancementFilter.isOpen()) {
+			if (event.isAllowedChatCharacter()) {
+				return this.advancementFilter.charTyped(event.codepointAsString());
+			}
+			return true;
+		}
+		if (this.confirmDialog.isOpen()) {
+			return true;
+		}
 		if (this.inlineEditor.isActive()) {
 			if (event.isAllowedChatCharacter()) {
 				return this.inlineEditor.charTyped(event.codepointAsString());
@@ -371,6 +454,86 @@ public final class MeltTapeScreen extends Screen {
 			return this.timelinePanel.handleCharTyped(event.codepointAsString(), this.controller);
 		}
 		return super.charTyped(event);
+	}
+
+	@Override
+	public void onFilesDrop(List<Path> files) {
+		if (files == null || files.isEmpty()) {
+			return;
+		}
+		List<Path> bundles = files.stream()
+				.filter(p -> p != null && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".melttape"))
+				.toList();
+		if (!bundles.isEmpty()) {
+			for (Path bundle : bundles) {
+				try {
+					StoryBundleArchive.ImportResult res = StoryBundleArchive.importStory(
+							this.controller.library(), bundle);
+					this.controller.refreshFromLibrary();
+					this.controller.openStoryBook(res.importedStory().id);
+					JournalSounds.playPlaceWidget();
+					Minecraft mc = Minecraft.getInstance();
+					if (mc != null && mc.player != null) {
+						mc.player.sendOverlayMessage(Component.translatable(
+								"melt_tape.toast.story_imported", res.importedStory().title));
+					}
+				} catch (IOException ignored) {
+					// Invalid or unsafe .melttape bundle
+				}
+			}
+			return;
+		}
+		if (this.bookPanel.isStickerPickerOpen()) {
+			performAssetDrop(files, TargetKind.STICKER);
+			return;
+		}
+		if (this.bookPanel.isFrameStylePickerOpen()) {
+			performAssetDrop(files, TargetKind.FRAME);
+			return;
+		}
+		if (this.bookPanel.isBadgeStylePickerOpen()) {
+			performAssetDrop(files, TargetKind.BADGE);
+			return;
+		}
+		boolean hasZip = files.stream()
+				.anyMatch(p -> p != null && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip"));
+		if (hasZip) {
+			performAssetDrop(files, TargetKind.STICKER);
+			return;
+		}
+		List<Path> copy = List.copyOf(files);
+		this.contextMenu.open(
+				this.width / 2 - 70,
+				this.height / 2 - 36,
+				List.of(
+						ContextMenuOverlay.MenuItem.header(Component.translatable("melt_tape.drop.choose_kind", copy.size())),
+						ContextMenuOverlay.MenuItem.item(Component.translatable("melt_tape.drop.as_sticker"),
+								() -> performAssetDrop(copy, TargetKind.STICKER)),
+						ContextMenuOverlay.MenuItem.item(Component.translatable("melt_tape.drop.as_frame"),
+								() -> performAssetDrop(copy, TargetKind.FRAME)),
+						ContextMenuOverlay.MenuItem.item(Component.translatable("melt_tape.drop.as_badge"),
+								() -> performAssetDrop(copy, TargetKind.BADGE))),
+				this.font,
+				this.width,
+				this.height);
+	}
+
+	private void performAssetDrop(List<Path> files, TargetKind targetKind) {
+		try {
+			CustomAssetImporter.ImportResult res = CustomAssetImporter.importFiles(
+					files, targetKind, this.controller.library());
+			if (res.importedCount() > 0) {
+				this.bookPanel.reloadCustomAssets(this.controller.library().rootDir(), this.clipPlayer);
+				JournalSounds.playPlaceWidget();
+				Minecraft mc = Minecraft.getInstance();
+				if (mc != null && mc.player != null) {
+					mc.player.sendOverlayMessage(Component.translatable(
+							"melt_tape.toast.assets_imported", res.importedCount()));
+				}
+			}
+		} catch (IOException ignored) {
+			// Best-effort drag-and-drop import
+		}
 	}
 
 	@Override

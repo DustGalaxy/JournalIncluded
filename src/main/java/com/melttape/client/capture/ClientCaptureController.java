@@ -1,13 +1,21 @@
 package com.melttape.client.capture;
 
 import com.melttape.MeltTapeClientMod;
+import com.melttape.client.ui.book.ClientArmorBadgeRenderer;
+import com.melttape.client.ui.media.JournalSounds;
 import com.melttape.config.CaptureHudMode;
 import com.melttape.config.ConfigManager;
 import com.melttape.config.MeltTapeConfig;
+import com.melttape.core.media.AdvancementTriggerFilter;
+import com.melttape.core.media.AdvancementTriggerFilter.AdvancementInfo;
+import com.melttape.core.media.AdvancementTriggerFilter.AdvancementKind;
 import com.melttape.core.media.AutoMomentDetector;
+import com.melttape.core.media.AutoMomentDetector.MomentReason;
+import com.melttape.core.media.BossKillTracker;
 import com.melttape.core.media.CaptureSessionCoordinator;
 import com.melttape.core.media.FfmpegLocator;
 import com.melttape.core.storage.CrossInstanceLibrary;
+import com.melttape.core.storage.DeskNotesPile;
 import com.melttape.core.storage.WorldSource;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.io.IOException;
@@ -15,21 +23,31 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.advancements.AdvancementNode;
+import net.minecraft.advancements.AdvancementType;
+import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundBossEventPacket;
+import net.minecraft.world.BossEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Client-side controller bridging Minecraft render phases, keybinds, spyglass state,
- * and GPU readbacks into the pure-Java {@link CaptureSessionCoordinator}.
+ * advancements, bossbars, and GPU readbacks into the pure-Java {@link CaptureSessionCoordinator}.
  */
 public final class ClientCaptureController {
 	private static final Logger LOGGER = LoggerFactory.getLogger(MeltTapeClientMod.MOD_ID);
+	private static final SystemToast.SystemToastId CAPTURE_TOAST_ID = new SystemToast.SystemToastId(4000L);
+	private static final long SHUTTER_FLASH_DURATION_MS = 160L;
 
 	private static ClientCaptureController instance;
 
@@ -37,17 +55,22 @@ public final class ClientCaptureController {
 	private final AtomicBoolean readbackInFlight = new AtomicBoolean(false);
 	private final AtomicBoolean photoRequested = new AtomicBoolean(false);
 	private final AutoMomentDetector autoMomentDetector = new AutoMomentDetector();
+	private final BossKillTracker bossKillTracker = new BossKillTracker();
 
 	private CrossInstanceLibrary library;
 	private CaptureSessionCoordinator coordinator;
+	private DeskNotesPile deskNotesPile;
 	private boolean wasScoping = false;
 	private long lastCountdownSecond = -1L;
+	private volatile long shutterFlashUntilMs = 0L;
 
 	public ClientCaptureController(ConfigManager configManager) {
 		this.configManager = configManager;
 		MeltTapeConfig cfg = configManager.config();
 		this.library = createLibrary(cfg);
 		this.coordinator = new CaptureSessionCoordinator(this.library, cfg);
+		this.deskNotesPile = new DeskNotesPile(this.library.deskNotesFile());
+		this.deskNotesPile.load();
 	}
 
 	public static synchronized void initialize(ConfigManager configManager) {
@@ -71,12 +94,73 @@ public final class ClientCaptureController {
 		}
 	}
 
+	/**
+	 * Invoked from {@link com.melttape.mixin.ClientAdvancementsMixin} when a new advancement completes.
+	 */
+	public static void onAdvancementCompleted(AdvancementNode node) {
+		ClientCaptureController controller = instance;
+		if (controller != null && node != null) {
+			controller.handleAdvancementCompleted(node);
+		}
+	}
+
+	/**
+	 * Invoked from {@link com.melttape.mixin.BossHealthOverlayMixin} on bossbar packets.
+	 */
+	public static void onBossEventPacket(ClientboundBossEventPacket packet) {
+		ClientCaptureController controller = instance;
+		if (controller != null && packet != null) {
+			controller.handleBossEventPacket(packet);
+		}
+	}
+
+	/**
+	 * Invoked from {@link com.melttape.mixin.BossHealthOverlayMixin} when bossbars reset.
+	 */
+	public static void onBossOverlayReset() {
+		ClientCaptureController controller = instance;
+		if (controller != null) {
+			controller.bossKillTracker.reset();
+		}
+	}
+
+	public static AdvancementInfo toAdvancementInfo(AdvancementNode node) {
+		String id = node.holder().id().toString();
+		AdvancementNode root = node.root();
+		String groupId = root != null ? root.holder().id().toString() : id;
+		String groupTitle = root != null
+				? root.advancement().display().map(d -> d.title().getString()).orElse("")
+				: "";
+		Optional<DisplayInfo> displayOpt = node.advancement().display();
+		if (displayOpt.isEmpty()) {
+			return new AdvancementInfo(id, groupId, groupTitle, id, AdvancementKind.TASK, false, true);
+		}
+		DisplayInfo display = displayOpt.get();
+		AdvancementKind kind = switch (display.type()) {
+			case GOAL -> AdvancementKind.GOAL;
+			case CHALLENGE -> AdvancementKind.CHALLENGE;
+			default -> AdvancementKind.TASK;
+		};
+		return new AdvancementInfo(
+				id,
+				groupId,
+				groupTitle,
+				display.title().getString(),
+				kind,
+				true,
+				display.hidden());
+	}
+
 	public CrossInstanceLibrary library() {
 		return this.library;
 	}
 
 	public CaptureSessionCoordinator coordinator() {
 		return this.coordinator;
+	}
+
+	public DeskNotesPile deskNotesPile() {
+		return this.deskNotesPile;
 	}
 
 	public Optional<Path> resolveFfmpeg() {
@@ -88,19 +172,26 @@ public final class ClientCaptureController {
 			return;
 		}
 		this.photoRequested.set(true);
+		triggerShutterFeedback(false);
 	}
 
 	public void triggerClip(Minecraft client) {
-		triggerClip(client, List.of());
+		triggerClip(client, List.of(), "", null);
 	}
 
 	public void triggerClip(Minecraft client, List<String> extraTags) {
+		triggerClip(client, extraTags, "", null);
+	}
+
+	public void triggerClip(Minecraft client, List<String> extraTags, String exactTitle, Component eventLabel) {
 		if (client == null || client.level == null || client.player == null) {
 			return;
 		}
 		MeltTapeConfig cfg = this.configManager.config();
-		CaptureSessionCoordinator.CaptureContext ctx = buildContext(client, extraTags);
+		CaptureSessionCoordinator.CaptureContext ctx = buildContext(client, extraTags, exactTitle);
 		long nowMs = System.currentTimeMillis();
+		boolean isAuto = extraTags != null && extraTags.contains("auto");
+		triggerShutterFeedback(isAuto);
 
 		if (cfg.postSeconds > 0) {
 			client.player.sendOverlayMessage(
@@ -108,12 +199,7 @@ public final class ClientCaptureController {
 		}
 
 		this.coordinator.triggerInstantClip(nowMs, cfg.postSeconds, cfg.targetFps, ctx, saved ->
-				client.execute(() -> {
-					if (client.player != null) {
-						client.player.sendOverlayMessage(
-								Component.translatable("melt_tape.toast.clip_saved", saved.frameCount()));
-					}
-				}));
+				client.execute(() -> notifyClipSaved(client, saved, eventLabel)));
 	}
 
 	public void toggleSpyglassCamera(Minecraft client) {
@@ -139,11 +225,31 @@ public final class ClientCaptureController {
 		}
 	}
 
+	public void renderShutterFlash(GuiGraphicsExtractor graphics) {
+		long remaining = this.shutterFlashUntilMs - System.currentTimeMillis();
+		if (remaining <= 0L) {
+			return;
+		}
+		MeltTapeConfig cfg = this.configManager.config();
+		if (!cfg.captureFlashEnabled) {
+			return;
+		}
+		float progress = Math.max(0.0f, Math.min(1.0f, (float) remaining / (float) SHUTTER_FLASH_DURATION_MS));
+		int alpha = Math.round(progress * progress * 88.0f);
+		if (alpha <= 0) {
+			return;
+		}
+		int color = (alpha << 24) | 0x00FFFDF7;
+		graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), color);
+	}
+
 	public void onClientTick(Minecraft client) {
 		if (client == null || client.player == null || client.level == null) {
 			this.wasScoping = false;
 			this.lastCountdownSecond = -1L;
 			this.autoMomentDetector.reset();
+			this.bossKillTracker.reset();
+			VanillaNoteBridge.resetSignDwell();
 			return;
 		}
 		long nowMs = System.currentTimeMillis();
@@ -160,6 +266,7 @@ public final class ClientCaptureController {
 		}
 
 		MeltTapeConfig cfg = this.configManager.config();
+		VanillaNoteBridge.tickSignDwell(client, cfg.signDwellPromptEnabled);
 		boolean scoping = cfg.spyglassCameraEnabled && client.player.isScoping();
 		if (scoping && !this.wasScoping) {
 			client.player.sendOverlayMessage(Component.translatable("melt_tape.toast.spyglass_ready"));
@@ -167,25 +274,30 @@ public final class ClientCaptureController {
 		this.wasScoping = scoping;
 
 		String dim = client.level.dimension().identifier().toString();
-		Optional<AutoMomentDetector.MomentReason> detected = this.autoMomentDetector.evaluateTick(
+		Optional<MomentReason> detected = this.autoMomentDetector.evaluateTick(
 				nowMs,
 				client.player.getHealth(),
 				client.player.isAlive(),
 				dim,
 				cfg.autoMomentsEnabled,
-				cfg.autoMomentCooldownSeconds);
+				cfg.autoMomentCooldownSeconds,
+				cfg.autoTriggerDeath,
+				cfg.autoTriggerClutch,
+				cfg.autoTriggerDimension);
 		if (detected.isPresent() && cfg.clipBufferEnabled && this.coordinator.bufferedFrameCount() > 0) {
-			AutoMomentDetector.MomentReason reason = detected.get();
-			client.player.sendOverlayMessage(Component.translatable(
-					"melt_tape.toast.auto_moment",
-					Component.translatable(reason.translationKey())));
-			triggerClip(client, List.of("auto", reason.name().toLowerCase(Locale.ROOT)));
+			MomentReason reason = detected.get();
+			Component reasonLabel = Component.translatable(reason.translationKey());
+			String exactTitle = buildReasonTitle(reason, dim);
+			client.player.sendOverlayMessage(Component.translatable("melt_tape.toast.auto_moment", reasonLabel));
+			triggerClip(client, List.of("auto", reason.name().toLowerCase(Locale.ROOT)), exactTitle, reasonLabel);
 		}
 	}
 
 	public void onWorldChanged() {
 		this.coordinator.clearBuffer();
 		this.autoMomentDetector.reset();
+		this.bossKillTracker.reset();
+		VanillaNoteBridge.resetSignDwell();
 	}
 
 	public int countSavedEntries() {
@@ -205,6 +317,8 @@ public final class ClientCaptureController {
 			this.coordinator.close();
 			this.library = new CrossInstanceLibrary(configuredRoot);
 			this.coordinator = new CaptureSessionCoordinator(this.library, cfg);
+			this.deskNotesPile = new DeskNotesPile(this.library.deskNotesFile());
+			this.deskNotesPile.load();
 		} else {
 			this.coordinator.reconfigure(cfg);
 		}
@@ -213,6 +327,181 @@ public final class ClientCaptureController {
 	public void shutdown() {
 		this.coordinator.flushPendingClip(System.currentTimeMillis());
 		this.coordinator.close();
+	}
+
+	private void handleAdvancementCompleted(AdvancementNode node) {
+		Minecraft client = Minecraft.getInstance();
+		if (client == null || client.player == null || client.level == null) {
+			return;
+		}
+		MeltTapeConfig cfg = this.configManager.config();
+		if (!cfg.autoMomentsEnabled || !cfg.autoTriggerAdvancements || !cfg.clipBufferEnabled) {
+			return;
+		}
+		if (this.coordinator.bufferedFrameCount() <= 0) {
+			return;
+		}
+		AdvancementInfo info = toAdvancementInfo(node);
+		boolean matches = AdvancementTriggerFilter.shouldTrigger(
+				info,
+				cfg.advancementPreset,
+				cfg.disabledAdvancementGroups,
+				cfg.includedAdvancements,
+				cfg.excludedAdvancements);
+		if (!matches) {
+			return;
+		}
+		long nowMs = System.currentTimeMillis();
+		Optional<MomentReason> accepted = this.autoMomentDetector.recordSpecialMoment(
+				nowMs, MomentReason.ADVANCEMENT, true, cfg.autoMomentCooldownSeconds);
+		if (accepted.isEmpty()) {
+			return;
+		}
+		String title = Component.translatable("melt_tape.moment.title.advancement", info.title()).getString();
+		Component eventLabel = Component.literal(title);
+		client.player.sendOverlayMessage(Component.translatable("melt_tape.toast.auto_moment", eventLabel));
+		triggerClip(client, List.of("auto", "advancement"), title, eventLabel);
+	}
+
+	private void handleBossEventPacket(ClientboundBossEventPacket packet) {
+		packet.dispatch(new ClientboundBossEventPacket.Handler() {
+			@Override
+			public void add(
+					UUID id,
+					Component name,
+					float progress,
+					BossEvent.BossBarColor color,
+					BossEvent.BossBarOverlay overlay,
+					boolean darkenScreen,
+					boolean playMusic,
+					boolean createWorldFog) {
+				bossKillTracker.onAdd(id, name != null ? name.getString() : "Boss", progress);
+			}
+
+			@Override
+			public void remove(UUID id) {
+				bossKillTracker.onRemove(id).ifPresent(ClientCaptureController.this::handleBossDefeated);
+			}
+
+			@Override
+			public void updateProgress(UUID id, float progress) {
+				bossKillTracker.onUpdateProgress(id, progress).ifPresent(ClientCaptureController.this::handleBossDefeated);
+			}
+
+			@Override
+			public void updateName(UUID id, Component name) {
+				bossKillTracker.onUpdateName(id, name != null ? name.getString() : "");
+			}
+		});
+	}
+
+	private void handleBossDefeated(String bossName) {
+		Minecraft client = Minecraft.getInstance();
+		if (client == null || client.player == null || client.level == null) {
+			return;
+		}
+		MeltTapeConfig cfg = this.configManager.config();
+		if (!cfg.autoMomentsEnabled || !cfg.autoTriggerBoss || !cfg.clipBufferEnabled) {
+			return;
+		}
+		if (this.coordinator.bufferedFrameCount() <= 0) {
+			return;
+		}
+		long nowMs = System.currentTimeMillis();
+		Optional<MomentReason> accepted = this.autoMomentDetector.recordSpecialMoment(
+				nowMs, MomentReason.BOSS_KILL, true, cfg.autoMomentCooldownSeconds);
+		if (accepted.isEmpty()) {
+			return;
+		}
+		String title = Component.translatable("melt_tape.moment.title.boss", bossName).getString();
+		Component eventLabel = Component.literal(title);
+		client.player.sendOverlayMessage(Component.translatable("melt_tape.toast.auto_moment", eventLabel));
+		triggerClip(client, List.of("auto", "boss"), title, eventLabel);
+	}
+
+	private void triggerShutterFeedback(boolean autoMoment) {
+		MeltTapeConfig cfg = this.configManager.config();
+		if (cfg.captureFlashEnabled) {
+			this.shutterFlashUntilMs = System.currentTimeMillis() + SHUTTER_FLASH_DURATION_MS;
+		}
+		if (cfg.captureSoundEnabled) {
+			if (autoMoment) {
+				JournalSounds.playAutoMoment();
+			} else {
+				JournalSounds.playShutter();
+			}
+		}
+	}
+
+	private static void notifyPhotoSaved(Minecraft client) {
+		if (client == null) {
+			return;
+		}
+		Component msg = Component.translatable("melt_tape.toast.photo_saved");
+		if (client.player != null) {
+			client.player.sendOverlayMessage(msg);
+		}
+		if (client.gui != null && client.gui.toastManager() != null) {
+			SystemToast.addOrUpdate(
+					client.gui.toastManager(),
+					CAPTURE_TOAST_ID,
+					Component.translatable("mod.melt_tape.name"),
+					msg);
+		}
+	}
+
+	private static void notifyClipSaved(
+			Minecraft client,
+			CaptureSessionCoordinator.SavedMediaResult saved,
+			Component eventLabel) {
+		if (client == null) {
+			return;
+		}
+		Component subtitle = eventLabel != null
+				? eventLabel
+				: Component.translatable("melt_tape.toast.clip_saved", saved.frameCount());
+		if (client.player != null) {
+			client.player.sendOverlayMessage(subtitle);
+		}
+		if (client.gui != null && client.gui.toastManager() != null) {
+			Component header = eventLabel != null
+					? Component.translatable("melt_tape.toast.moment_saved_title")
+					: Component.translatable("mod.melt_tape.name");
+			SystemToast.addOrUpdate(client.gui.toastManager(), CAPTURE_TOAST_ID, header, subtitle);
+		}
+	}
+
+	private static String buildReasonTitle(MomentReason reason, String dimensionId) {
+		return switch (reason) {
+			case DEATH -> Component.translatable("melt_tape.moment.title.death").getString();
+			case CLUTCH_SURVIVAL -> Component.translatable("melt_tape.moment.clutch").getString();
+			case DIMENSION_TRAVEL -> Component.translatable(
+					"melt_tape.moment.title.dimension", formatDimensionName(dimensionId)).getString();
+			default -> Component.translatable(reason.translationKey()).getString();
+		};
+	}
+
+	private static String formatDimensionName(String dim) {
+		if (dim == null || dim.isBlank()) {
+			return "Overworld";
+		}
+		int colon = dim.indexOf(':');
+		String path = colon >= 0 ? dim.substring(colon + 1) : dim;
+		String spaced = path.replace('_', ' ').trim();
+		if (spaced.isEmpty()) {
+			return dim;
+		}
+		StringBuilder sb = new StringBuilder();
+		for (String part : spaced.split("\\s+")) {
+			if (!sb.isEmpty()) {
+				sb.append(' ');
+			}
+			sb.append(Character.toUpperCase(part.charAt(0)));
+			if (part.length() > 1) {
+				sb.append(part.substring(1));
+			}
+		}
+		return sb.toString();
 	}
 
 	private void handleRenderPhase(CaptureHudMode phase) {
@@ -254,23 +543,11 @@ public final class ClientCaptureController {
 					if (takePhoto) {
 						this.coordinator.submitPhotoCapture(
 								abgr, width, height, nowMs, cfg, context, saved ->
-										client.execute(() -> {
-											if (client.player != null) {
-												client.player.sendOverlayMessage(
-														Component.translatable("melt_tape.toast.photo_saved"));
-											}
-										}));
+										client.execute(() -> notifyPhotoSaved(client)));
 					} else {
 						this.coordinator.submitRawFrameForBuffer(
 								abgr, width, height, nowMs, cfg, context, saved ->
-										client.execute(() -> {
-											if (client.player != null) {
-												client.player.sendOverlayMessage(
-														Component.translatable(
-																"melt_tape.toast.clip_saved",
-																saved.frameCount()));
-											}
-										}));
+										client.execute(() -> notifyClipSaved(client, saved, null)));
 					}
 				} finally {
 					this.readbackInFlight.set(false);
@@ -283,10 +560,11 @@ public final class ClientCaptureController {
 	}
 
 	private static CaptureSessionCoordinator.CaptureContext buildContext(Minecraft client) {
-		return buildContext(client, List.of());
+		return buildContext(client, List.of(), "");
 	}
 
-	private static CaptureSessionCoordinator.CaptureContext buildContext(Minecraft client, List<String> extraTags) {
+	private static CaptureSessionCoordinator.CaptureContext buildContext(
+			Minecraft client, List<String> extraTags, String exactTitle) {
 		WorldSource world = resolveWorldSource(client);
 		String[] instanceInfo = resolveInstanceInfo(client);
 		String dimension = client.level != null
@@ -299,8 +577,11 @@ public final class ClientCaptureController {
 					.map(key -> key.identifier().toString())
 					.orElse("minecraft:plains");
 		}
+		String playerName = client.player != null ? client.player.getName().getString() : "";
+		java.util.Map<String, String> armorSnap = ClientArmorBadgeRenderer.capturePlayerArmorSnapshot(client);
 		return new CaptureSessionCoordinator.CaptureContext(
-				world, dimension, biome, world.displayName(), extraTags, instanceInfo[0], instanceInfo[1]);
+				world, dimension, biome, world.displayName(), extraTags,
+				instanceInfo[0], instanceInfo[1], exactTitle, playerName, armorSnap);
 	}
 
 	private static String[] resolveInstanceInfo(Minecraft client) {

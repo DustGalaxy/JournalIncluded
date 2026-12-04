@@ -4,8 +4,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Pure-Java detector for noteworthy survival moments (clutch low-HP recovery and dimension travel)
- * with configurable cooldowns to prevent clip spam.
+ * Pure-Java detector for noteworthy survival moments (death, clutch low-HP recovery,
+ * dimension travel, advancements, and boss kills) with configurable per-trigger toggles
+ * and cooldowns to prevent clip spam.
  */
 public final class AutoMomentDetector {
 	public static final float LOW_HP_THRESHOLD = 4.0f;
@@ -13,6 +14,7 @@ public final class AutoMomentDetector {
 	public static final long CLUTCH_WINDOW_MS = 20_000L;
 
 	public enum MomentReason {
+		DEATH("melt_tape.moment.death"),
 		CLUTCH_SURVIVAL("melt_tape.moment.clutch"),
 		DIMENSION_TRAVEL("melt_tape.moment.dimension"),
 		ADVANCEMENT("melt_tape.moment.advancement"),
@@ -32,6 +34,7 @@ public final class AutoMomentDetector {
 	private long lastTriggerMs = Long.MIN_VALUE;
 	private long lowHpStartedMs = Long.MIN_VALUE;
 	private boolean wasLowHp = false;
+	private boolean wasAlive = false;
 	private String lastDimension = null;
 
 	public Optional<MomentReason> evaluateTick(
@@ -41,20 +44,41 @@ public final class AutoMomentDetector {
 			String dimension,
 			boolean enabled,
 			int cooldownSeconds) {
+		return evaluateTick(nowMs, health, alive, dimension, enabled, cooldownSeconds, true, true, true);
+	}
+
+	public Optional<MomentReason> evaluateTick(
+			long nowMs,
+			float health,
+			boolean alive,
+			String dimension,
+			boolean enabled,
+			int cooldownSeconds,
+			boolean deathEnabled,
+			boolean clutchEnabled,
+			boolean dimensionEnabled) {
 		String normalizedDim = dimension == null ? "" : dimension.trim();
 		if (!alive) {
+			boolean justDied = this.wasAlive;
+			this.wasAlive = false;
 			this.wasLowHp = false;
 			this.lowHpStartedMs = Long.MIN_VALUE;
 			this.lastDimension = normalizedDim.isEmpty() ? this.lastDimension : normalizedDim;
+			if (justDied && enabled && deathEnabled && isCooldownElapsed(nowMs, cooldownSeconds)) {
+				this.lastTriggerMs = nowMs;
+				return Optional.of(MomentReason.DEATH);
+			}
 			return Optional.empty();
 		}
+
+		this.wasAlive = true;
 
 		if (!normalizedDim.isEmpty()) {
 			if (this.lastDimension == null) {
 				this.lastDimension = normalizedDim;
 			} else if (!Objects.equals(this.lastDimension, normalizedDim)) {
 				this.lastDimension = normalizedDim;
-				if (enabled && isCooldownElapsed(nowMs, cooldownSeconds)) {
+				if (enabled && dimensionEnabled && isCooldownElapsed(nowMs, cooldownSeconds)) {
 					this.lastTriggerMs = nowMs;
 					return Optional.of(MomentReason.DIMENSION_TRAVEL);
 				}
@@ -70,7 +94,7 @@ public final class AutoMomentDetector {
 			boolean withinWindow = (nowMs - this.lowHpStartedMs) <= CLUTCH_WINDOW_MS;
 			this.wasLowHp = false;
 			this.lowHpStartedMs = Long.MIN_VALUE;
-			if (enabled && withinWindow && isCooldownElapsed(nowMs, cooldownSeconds)) {
+			if (enabled && clutchEnabled && withinWindow && isCooldownElapsed(nowMs, cooldownSeconds)) {
 				this.lastTriggerMs = nowMs;
 				return Optional.of(MomentReason.CLUTCH_SURVIVAL);
 			}
@@ -96,6 +120,7 @@ public final class AutoMomentDetector {
 		this.lastTriggerMs = Long.MIN_VALUE;
 		this.lowHpStartedMs = Long.MIN_VALUE;
 		this.wasLowHp = false;
+		this.wasAlive = false;
 		this.lastDimension = null;
 	}
 

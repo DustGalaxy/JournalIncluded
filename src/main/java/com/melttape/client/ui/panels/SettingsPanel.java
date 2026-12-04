@@ -2,6 +2,7 @@ package com.melttape.client.ui.panels;
 
 import com.melttape.MeltTapeClientMod;
 import com.melttape.client.capture.ClientCaptureController;
+import com.melttape.client.ui.book.AdvancementFilterOverlay;
 import com.melttape.client.ui.book.PageFlipAnimator;
 import com.melttape.client.ui.context.ContextMenuOverlay;
 import com.melttape.client.ui.context.ContextMenuOverlay.MenuItem;
@@ -40,15 +41,30 @@ public final class SettingsPanel {
 	private Rect prePlusBtn = new Rect(0, 0, 0, 0);
 	private Rect postMinusBtn = new Rect(0, 0, 0, 0);
 	private Rect postPlusBtn = new Rect(0, 0, 0, 0);
+	private Rect cooldownMinusBtn = new Rect(0, 0, 0, 0);
+	private Rect cooldownPlusBtn = new Rect(0, 0, 0, 0);
 	private Rect hudModeBtn = new Rect(0, 0, 0, 0);
 	private Rect autoMomentsBtn = new Rect(0, 0, 0, 0);
+	private Rect triggerAdvBtn = new Rect(0, 0, 0, 0);
+	private Rect triggerDeathBtn = new Rect(0, 0, 0, 0);
+	private Rect triggerClutchBtn = new Rect(0, 0, 0, 0);
+	private Rect triggerDimBtn = new Rect(0, 0, 0, 0);
+	private Rect triggerBossBtn = new Rect(0, 0, 0, 0);
+	private Rect advConfigBtn = new Rect(0, 0, 0, 0);
 	private Rect spyglassBtn = new Rect(0, 0, 0, 0);
+	private Rect soundBtn = new Rect(0, 0, 0, 0);
+	private Rect flashBtn = new Rect(0, 0, 0, 0);
+	private Rect signPromptBtn = new Rect(0, 0, 0, 0);
 
 	private Rect uiThemeBtn = new Rect(0, 0, 0, 0);
 	private Rect coverBtn = new Rect(0, 0, 0, 0);
 	private Rect paperBtn = new Rect(0, 0, 0, 0);
 	private Rect ffmpegBtn = new Rect(0, 0, 0, 0);
 	private final List<WorldToggleHit> worldHits = new ArrayList<>();
+
+	public Rect advConfigBtnRect() {
+		return this.advConfigBtn;
+	}
 
 	public void render(
 			GuiGraphicsExtractor graphics,
@@ -67,7 +83,7 @@ public final class SettingsPanel {
 		Rect left = layout.leftPage();
 		Rect right = layout.rightPage();
 
-		// Left Page: Capture & Moments
+		// Left Page: Capture, Auto-Moments & Feedback
 		graphics.enableScissor(left.x(), left.y(), left.right(), left.bottom());
 		int lx = left.x() + 10;
 		int lw = left.width() - 20;
@@ -77,41 +93,103 @@ public final class SettingsPanel {
 				SlateTheme.ellipsize(font, Component.translatable("melt_tape.screen.settings.title"), lw),
 				lx, ly, paper.textPrimary(), paper);
 		drawHeaderRule(graphics, left, paper);
-		ly += 18;
+		ly += 17;
 
-		this.preMinusBtn = new Rect(lx + lw - 32, ly, 14, 13);
-		this.prePlusBtn = new Rect(lx + lw - 15, ly, 14, 13);
+		this.preMinusBtn = new Rect(lx + lw - 30, ly, 13, 12);
+		this.prePlusBtn = new Rect(lx + lw - 14, ly, 13, 12);
 		SlateTheme.drawPaperText(graphics, font,
-				SlateTheme.ellipsize(font, Component.translatable("melt_tape.screen.settings.pre_seconds").getString() + ": " + cfg.preSeconds + "s", lw - 38),
+				SlateTheme.ellipsize(font, Component.translatable("melt_tape.screen.settings.pre_seconds").getString() + ": " + cfg.preSeconds + "s", lw - 34),
 				lx, ly + 2, paper.textPrimary(), paper);
 		drawInkChip(graphics, font, this.preMinusBtn, "-", false, paper, mouseX, mouseY);
 		drawInkChip(graphics, font, this.prePlusBtn, "+", false, paper, mouseX, mouseY);
-		ly += 20;
+		ly += 15;
 
-		this.postMinusBtn = new Rect(lx + lw - 32, ly, 14, 13);
-		this.postPlusBtn = new Rect(lx + lw - 15, ly, 14, 13);
+		this.postMinusBtn = new Rect(lx + lw - 30, ly, 13, 12);
+		this.postPlusBtn = new Rect(lx + lw - 14, ly, 13, 12);
 		SlateTheme.drawPaperText(graphics, font,
-				SlateTheme.ellipsize(font, Component.translatable("melt_tape.screen.settings.post_seconds").getString() + ": " + cfg.postSeconds + "s", lw - 38),
+				SlateTheme.ellipsize(font, Component.translatable("melt_tape.screen.settings.post_seconds").getString() + ": " + cfg.postSeconds + "s", lw - 34),
 				lx, ly + 2, paper.textPrimary(), paper);
 		drawInkChip(graphics, font, this.postMinusBtn, "-", false, paper, mouseX, mouseY);
 		drawInkChip(graphics, font, this.postPlusBtn, "+", false, paper, mouseX, mouseY);
-		ly += 20;
+		ly += 15;
 
-		this.hudModeBtn = new Rect(lx, ly, lw, 15);
+		this.cooldownMinusBtn = new Rect(lx + lw - 30, ly, 13, 12);
+		this.cooldownPlusBtn = new Rect(lx + lw - 14, ly, 13, 12);
+		SlateTheme.drawPaperText(graphics, font,
+				SlateTheme.ellipsize(font, Component.translatable("melt_tape.settings.cooldown").getString() + ": " + cfg.autoMomentCooldownSeconds + "s", lw - 34),
+				lx, ly + 2, paper.textPrimary(), paper);
+		drawInkChip(graphics, font, this.cooldownMinusBtn, "-", false, paper, mouseX, mouseY);
+		drawInkChip(graphics, font, this.cooldownPlusBtn, "+", false, paper, mouseX, mouseY);
+		ly += 16;
+
+		this.hudModeBtn = new Rect(lx, ly, lw, 14);
 		drawInkRowBtn(graphics, font, this.hudModeBtn,
 				Component.translatable(cfg.captureHudMode.translationKey()), false, paper, mouseX, mouseY);
-		ly += 20;
+		ly += 17;
 
-		this.autoMomentsBtn = new Rect(lx, ly, lw, 15);
+		this.autoMomentsBtn = new Rect(lx, ly, lw, 14);
 		drawInkRowBtn(graphics, font, this.autoMomentsBtn,
 				Component.translatable(cfg.autoMomentsEnabled ? "melt_tape.settings.auto_on" : "melt_tape.settings.auto_off"),
 				cfg.autoMomentsEnabled, paper, mouseX, mouseY);
-		ly += 20;
+		ly += 16;
 
-		this.spyglassBtn = new Rect(lx, ly, lw, 15);
-		drawInkRowBtn(graphics, font, this.spyglassBtn,
-				Component.translatable(cfg.spyglassCameraEnabled ? "melt_tape.settings.spyglass_on" : "melt_tape.settings.spyglass_off"),
+		// Per-trigger 2-column checkboxes
+		int halfW = (lw - 4) / 2;
+		int col2X = lx + halfW + 4;
+		boolean masterOn = cfg.autoMomentsEnabled;
+
+		this.triggerAdvBtn = new Rect(lx, ly, halfW, 12);
+		this.triggerDeathBtn = new Rect(col2X, ly, halfW, 12);
+		drawInkCheck(graphics, font, this.triggerAdvBtn,
+				Component.translatable("melt_tape.settings.trigger.advancements"),
+				cfg.autoTriggerAdvancements, masterOn, paper, mouseX, mouseY);
+		drawInkCheck(graphics, font, this.triggerDeathBtn,
+				Component.translatable("melt_tape.settings.trigger.death"),
+				cfg.autoTriggerDeath, masterOn, paper, mouseX, mouseY);
+		ly += 13;
+
+		this.triggerClutchBtn = new Rect(lx, ly, halfW, 12);
+		this.triggerDimBtn = new Rect(col2X, ly, halfW, 12);
+		drawInkCheck(graphics, font, this.triggerClutchBtn,
+				Component.translatable("melt_tape.settings.trigger.clutch"),
+				cfg.autoTriggerClutch, masterOn, paper, mouseX, mouseY);
+		drawInkCheck(graphics, font, this.triggerDimBtn,
+				Component.translatable("melt_tape.settings.trigger.dimension"),
+				cfg.autoTriggerDimension, masterOn, paper, mouseX, mouseY);
+		ly += 13;
+
+		this.triggerBossBtn = new Rect(lx, ly, halfW, 12);
+		drawInkCheck(graphics, font, this.triggerBossBtn,
+				Component.translatable("melt_tape.settings.trigger.boss"),
+				cfg.autoTriggerBoss, masterOn, paper, mouseX, mouseY);
+		ly += 14;
+
+		this.advConfigBtn = new Rect(lx, ly, lw, 14);
+		String presetName = Component.translatable(cfg.advancementPreset.translationKey()).getString();
+		Component advBtnLabel = Component.translatable("melt_tape.settings.configure_advancements", presetName);
+		drawInkRowBtn(graphics, font, this.advConfigBtn, advBtnLabel,
+				masterOn && cfg.autoTriggerAdvancements, paper, mouseX, mouseY);
+		ly += 17;
+
+		// Compact 4-chip row: Spyglass | Sound | Flash | Signs
+		int chipGap = 3;
+		int chipW = (lw - chipGap * 3) / 4;
+		this.spyglassBtn = new Rect(lx, ly, chipW, 14);
+		this.soundBtn = new Rect(lx + chipW + chipGap, ly, chipW, 14);
+		this.flashBtn = new Rect(lx + (chipW + chipGap) * 2, ly, chipW, 14);
+		this.signPromptBtn = new Rect(lx + (chipW + chipGap) * 3, ly, lw - (chipW + chipGap) * 3, 14);
+		drawInkChip(graphics, font, this.spyglassBtn,
+				SlateTheme.ellipsize(font, Component.translatable("melt_tape.settings.chip.spyglass").getString(), chipW - 4),
 				cfg.spyglassCameraEnabled, paper, mouseX, mouseY);
+		drawInkChip(graphics, font, this.soundBtn,
+				SlateTheme.ellipsize(font, Component.translatable("melt_tape.settings.chip.sound").getString(), chipW - 4),
+				cfg.captureSoundEnabled, paper, mouseX, mouseY);
+		drawInkChip(graphics, font, this.flashBtn,
+				SlateTheme.ellipsize(font, Component.translatable("melt_tape.settings.chip.flash").getString(), chipW - 4),
+				cfg.captureFlashEnabled, paper, mouseX, mouseY);
+		drawInkChip(graphics, font, this.signPromptBtn,
+				SlateTheme.ellipsize(font, Component.translatable("melt_tape.settings.chip.signs").getString(), this.signPromptBtn.width() - 4),
+				cfg.signDwellPromptEnabled, paper, mouseX, mouseY);
 
 		String leftNum = "— I —";
 		SlateTheme.drawPaperText(graphics, font, leftNum,
@@ -200,6 +278,7 @@ public final class SettingsPanel {
 			AlbumSessionController controller,
 			PageFlipAnimator flipAnimator,
 			ContextMenuOverlay contextMenu,
+			AdvancementFilterOverlay advancementFilter,
 			Font font,
 			int screenW,
 			int screenH) {
@@ -242,6 +321,18 @@ public final class SettingsPanel {
 			JournalSounds.playClick();
 			return true;
 		}
+		if (this.cooldownMinusBtn.contains(mouseX, mouseY)) {
+			cfg.autoMomentCooldownSeconds -= 15;
+			cfgMgr.save();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.cooldownPlusBtn.contains(mouseX, mouseY)) {
+			cfg.autoMomentCooldownSeconds += 15;
+			cfgMgr.save();
+			JournalSounds.playClick();
+			return true;
+		}
 		if (this.hudModeBtn.contains(mouseX, mouseY)) {
 			cfg.captureHudMode = cfg.captureHudMode == CaptureHudMode.POST_HUD
 					? CaptureHudMode.PRE_HUD : CaptureHudMode.POST_HUD;
@@ -255,8 +346,62 @@ public final class SettingsPanel {
 			JournalSounds.playClick();
 			return true;
 		}
+		if (this.triggerAdvBtn.contains(mouseX, mouseY)) {
+			cfg.autoTriggerAdvancements = !cfg.autoTriggerAdvancements;
+			cfgMgr.save();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.triggerDeathBtn.contains(mouseX, mouseY)) {
+			cfg.autoTriggerDeath = !cfg.autoTriggerDeath;
+			cfgMgr.save();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.triggerClutchBtn.contains(mouseX, mouseY)) {
+			cfg.autoTriggerClutch = !cfg.autoTriggerClutch;
+			cfgMgr.save();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.triggerDimBtn.contains(mouseX, mouseY)) {
+			cfg.autoTriggerDimension = !cfg.autoTriggerDimension;
+			cfgMgr.save();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.triggerBossBtn.contains(mouseX, mouseY)) {
+			cfg.autoTriggerBoss = !cfg.autoTriggerBoss;
+			cfgMgr.save();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.advConfigBtn.contains(mouseX, mouseY)) {
+			if (advancementFilter != null) {
+				advancementFilter.open();
+			}
+			return true;
+		}
 		if (this.spyglassBtn.contains(mouseX, mouseY)) {
 			cfg.spyglassCameraEnabled = !cfg.spyglassCameraEnabled;
+			cfgMgr.save();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.soundBtn.contains(mouseX, mouseY)) {
+			cfg.captureSoundEnabled = !cfg.captureSoundEnabled;
+			cfgMgr.save();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.flashBtn.contains(mouseX, mouseY)) {
+			cfg.captureFlashEnabled = !cfg.captureFlashEnabled;
+			cfgMgr.save();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.signPromptBtn.contains(mouseX, mouseY)) {
+			cfg.signDwellPromptEnabled = !cfg.signDwellPromptEnabled;
 			cfgMgr.save();
 			JournalSounds.playClick();
 			return true;
@@ -326,6 +471,26 @@ public final class SettingsPanel {
 		return false;
 	}
 
+	private static void drawInkCheck(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			Rect rect,
+			Component label,
+			boolean checked,
+			boolean enabled,
+			PaperStyle paper,
+			int mouseX,
+			int mouseY) {
+		boolean hover = rect.contains(mouseX, mouseY);
+		int accent = paper.isLight() ? 0xFF0284C7 : SlateTheme.ACCENT_CYAN;
+		String box = checked ? "[x]" : "[ ]";
+		int boxColor = !enabled ? paper.textMuted() : (checked ? accent : paper.textMuted());
+		int textColor = !enabled ? paper.textMuted() : (hover ? accent : paper.textPrimary());
+		SlateTheme.drawPaperText(graphics, font, box, rect.x(), rect.y() + 2, boxColor, paper);
+		String txt = SlateTheme.ellipsize(font, label, rect.width() - 18);
+		SlateTheme.drawPaperText(graphics, font, txt, rect.x() + 17, rect.y() + 2, textColor, paper);
+	}
+
 	private static void drawHeaderRule(GuiGraphicsExtractor graphics, Rect pageRect, PaperStyle paper) {
 		int ruleY = pageRect.y() + 16;
 		int ruleColor = SlateTheme.withAlpha(paper.borderColor(), 0x88);
@@ -350,10 +515,11 @@ public final class SettingsPanel {
 			int mouseY) {
 		boolean hover = rect.contains(mouseX, mouseY);
 		int border = (highlight || hover) ? (paper.isLight() ? 0xFF0284C7 : SlateTheme.ACCENT_CYAN) : paper.borderColor();
-		int bg = hover ? SlateTheme.withAlpha(border, 0x22) : paper.cardBg();
+		int bg = highlight ? SlateTheme.withAlpha(border, 0x20)
+				: (hover ? SlateTheme.withAlpha(border, 0x16) : paper.cardBg());
 		SlateTheme.drawCard(graphics, rect.x(), rect.y(), rect.width(), rect.height(), bg, border);
 		int tx = rect.x() + Math.max(2, (rect.width() - font.width(text)) / 2);
-		SlateTheme.drawPaperText(graphics, font, text, tx, rect.y() + 3,
+		SlateTheme.drawPaperText(graphics, font, text, tx, rect.y() + 2,
 				highlight ? border : paper.textPrimary(), paper);
 	}
 
@@ -372,7 +538,7 @@ public final class SettingsPanel {
 		int bg = active ? SlateTheme.withAlpha(accent, 0x1E)
 				: (hover ? SlateTheme.withAlpha(paper.borderColor(), 0x28) : SlateTheme.withAlpha(paper.cardBg(), 0xAA));
 		SlateTheme.drawCard(graphics, rect.x(), rect.y(), rect.width(), rect.height(), bg, border);
-		String txt = SlateTheme.ellipsize(font, label, rect.width() - 22);
+		String txt = SlateTheme.ellipsize(font, label, rect.width() - 12);
 		int tx = rect.x() + Math.max(4, (rect.width() - font.width(txt)) / 2);
 		SlateTheme.drawPaperText(graphics, font, txt, tx, rect.y() + 3,
 				active ? accent : paper.textPrimary(), paper);

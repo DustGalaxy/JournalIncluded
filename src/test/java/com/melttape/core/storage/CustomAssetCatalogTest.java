@@ -116,5 +116,8 @@ class CustomAssetCatalogTest {
 
 		assertTrue(CustomAssetCatalog.resolveLocalSticker(this.tempDir, "zip:pixel_pack.zip/../escape.png").isEmpty());
 		assertTrue(CustomAssetCatalog.resolveLocalSticker(this.tempDir, "pack:../evil/x").isEmpty());
+
+		assertEquals("Gold Seal", CustomAssetCatalog.resolveStickerLabel("badge_round_gold", java.util.Map.of("badge_round_gold", "Gold Seal")));
+		assertEquals("badge round gold", CustomAssetCatalog.resolveStickerLabel("badge_round_gold", null));
 	}
 }
