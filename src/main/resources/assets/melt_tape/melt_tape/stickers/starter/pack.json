@@ -1,0 +1,24 @@
+{
+  "name": "Starter Stickers",
+  "author": "Melt Tape",
+  "labels": {
+    "badge_round_emerald": "Emerald",
+    "badge_round_gold": "Gold Seal",
+    "coin": "Coin",
+    "creeper_face": "Creeper",
+    "crown": "Crown",
+    "diamond_gem": "Diamond",
+    "fire": "Fire",
+    "heart": "Heart",
+    "pickaxe": "Pickaxe",
+    "pill_epic": "EPIC",
+    "pill_gg": "GG",
+    "pill_lol": "LOL",
+    "pill_wow": "WOW",
+    "skull": "Skull",
+    "smiley": "Smiley",
+    "speech_bubble": "Bubble",
+    "star": "Star",
+    "sword": "Sword"
+  }
+}
