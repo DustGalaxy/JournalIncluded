@@ -1148,8 +1148,9 @@ public final class BookCanvasPanel {
 			SlateTheme.drawCenteredText(graphics, font, "No Media", imgX + imgW / 2, imgY + imgH / 2 - 4, SlateTheme.TEXT_MUTED);
 		}
 
-		boolean isClip = "clip".equals(widget.typeId)
-				|| (widget.properties.getOrDefault("entryId", "").isEmpty() && entry != null && entry.kind == EntryKind.CLIP && !widget.properties.getOrDefault("media", "").endsWith(".png"));
+		boolean hasEmbeddedImage = !widget.properties.getOrDefault("embeddedHash", "").isBlank();
+		boolean isClip = !hasEmbeddedImage && ("clip".equals(widget.typeId)
+				|| (widget.properties.getOrDefault("entryId", "").isEmpty() && entry != null && entry.kind == EntryKind.CLIP && !widget.properties.getOrDefault("media", "").endsWith(".png")));
 		if (isClip) {
 			drawClipFilmstripOverlay(graphics, font, imgX, imgY, imgW, imgH, box, widget.rotationDeg, player, mediaKey);
 		}
@@ -1237,6 +1238,9 @@ public final class BookCanvasPanel {
 						return e;
 					}
 				}
+			}
+			if (!widget.properties.getOrDefault("embeddedHash", "").isBlank()) {
+				return null;
 			}
 		}
 		return fallback;
