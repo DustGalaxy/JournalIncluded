@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.melttape.core.scrapbook.CanvasWidget;
 import com.melttape.core.scrapbook.ItemBadgeStyle;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import java.nio.file.Path;
@@ -228,5 +229,106 @@ class MeltTapeAddonRegistryTest {
 			}
 		};
 		assertThrows(IllegalArgumentException.class, () -> registry.registerAddon(builtInOverrideAddon));
+	}
+
+	@Test
+	void registersCardBackSectionProvidersOrderedAndRejectsDuplicates() {
+		MeltTapeAddonRegistry registry = new MeltTapeAddonRegistry();
+		MeltTapeAddon addon = new MeltTapeAddon() {
+			@Override
+			public String addonId() {
+				return "card_back_addon";
+			}
+
+			@Override
+			public String displayName() {
+				return "Card Back Addon";
+			}
+
+			@Override
+			public void onRegister(MeltTapeAddonRegistrar registrar) {
+				registrar.registerCardBackSectionProvider(new CardBackSectionProvider() {
+					@Override
+					public String sectionId() {
+						return "late_section";
+					}
+
+					@Override
+					public String titleTranslationKey() {
+						return "addon.late";
+					}
+
+					@Override
+					public int order() {
+						return 200;
+					}
+
+					@Override
+					public List<SectionRow> buildRows(ScrapbookEntryMetadata entry, CanvasWidget widget) {
+						return List.of(new SectionRow("K", "V"));
+					}
+				});
+				registrar.registerCardBackSectionProvider(new CardBackSectionProvider() {
+					@Override
+					public String sectionId() {
+						return "early_section";
+					}
+
+					@Override
+					public String titleTranslationKey() {
+						return "addon.early";
+					}
+
+					@Override
+					public int order() {
+						return 10;
+					}
+
+					@Override
+					public List<SectionRow> buildRows(ScrapbookEntryMetadata entry, CanvasWidget widget) {
+						return List.of(new SectionRow("A", "B", 0xFF38BDF8));
+					}
+				});
+			}
+		};
+
+		registry.registerAddon(addon);
+		List<CardBackSectionProvider> providers = registry.cardBackProviders();
+		assertEquals(2, providers.size());
+		assertEquals("early_section", providers.get(0).sectionId());
+		assertEquals("late_section", providers.get(1).sectionId());
+
+		MeltTapeAddon duplicateSectionAddon = new MeltTapeAddon() {
+			@Override
+			public String addonId() {
+				return "dup_section_addon";
+			}
+
+			@Override
+			public String displayName() {
+				return "Dup";
+			}
+
+			@Override
+			public void onRegister(MeltTapeAddonRegistrar registrar) {
+				registrar.registerCardBackSectionProvider(new CardBackSectionProvider() {
+					@Override
+					public String sectionId() {
+						return "early_section";
+					}
+
+					@Override
+					public String titleTranslationKey() {
+						return "addon.dup";
+					}
+
+					@Override
+					public List<SectionRow> buildRows(ScrapbookEntryMetadata entry, CanvasWidget widget) {
+						return List.of();
+					}
+				});
+			}
+		};
+		assertThrows(IllegalArgumentException.class, () -> registry.registerAddon(duplicateSectionAddon));
 	}
 }

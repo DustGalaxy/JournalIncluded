@@ -288,5 +288,16 @@
   "melt_tape.bookshelf.new_book": "New Book",
   "melt_tape.bookshelf.empty": "No matching books",
   "melt_tape.bookshelf.drop_hint": "Drop to shelve book",
-  "melt_tape.bookshelf.pages": "%s pp."
+  "melt_tape.bookshelf.pages": "%s pp.",
+  "melt_tape.menu.flip_card": "Flip Card (Back)",
+  "melt_tape.menu.flip_card_front": "Flip Card (Front)",
+  "melt_tape.card_back.world": "World",
+  "melt_tape.card_back.instance": "Profile",
+  "melt_tape.card_back.biome": "Biome",
+  "melt_tape.card_back.nearby": "With",
+  "melt_tape.card_back.note_placeholder": "Click to add a postcard note...",
+  "melt_tape.card_back.flip_hint": "Flip card",
+  "melt_tape.filter.players": "Friends",
+  "melt_tape.filter.all_players": "All Players",
+  "melt_tape.moment.nearby_with": "With:"
 }

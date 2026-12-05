@@ -17,4 +17,7 @@ public interface MeltTapeAddonRegistrar {
 
 	default void registerItemBadgeStyle(ItemBadgeStyle style) {
 	}
+
+	default void registerCardBackSectionProvider(CardBackSectionProvider provider) {
+	}
 }

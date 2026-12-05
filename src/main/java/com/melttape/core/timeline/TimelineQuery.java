@@ -1,6 +1,7 @@
 package com.melttape.core.timeline;
 
 import com.melttape.api.TimelineFilterContributor;
+import com.melttape.core.storage.NearbyPlayer;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.melttape.core.storage.WorldSource;
 import java.time.Instant;
@@ -97,6 +98,26 @@ public final class TimelineQuery {
 		return instances;
 	}
 
+	public static List<NearbyPlayer> extractDistinctNearbyPlayers(List<ScrapbookEntryMetadata> entries) {
+		if (entries == null || entries.isEmpty()) {
+			return List.of();
+		}
+		Map<String, NearbyPlayer> byKey = new LinkedHashMap<>();
+		for (ScrapbookEntryMetadata entry : entries) {
+			if (entry == null || entry.nearbyPlayers == null) {
+				continue;
+			}
+			for (NearbyPlayer p : entry.nearbyPlayers) {
+				if (p != null && p.isValid()) {
+					byKey.putIfAbsent(p.filterKey(), p);
+				}
+			}
+		}
+		List<NearbyPlayer> players = new ArrayList<>(byKey.values());
+		players.sort(Comparator.comparing(NearbyPlayer::name, String.CASE_INSENSITIVE_ORDER));
+		return players;
+	}
+
 	private static boolean matchesFilter(
 			ScrapbookEntryMetadata entry,
 			TimelineFilter filter,
@@ -114,6 +135,9 @@ public final class TimelineQuery {
 			return false;
 		}
 		if (!filter.includedInstances().isEmpty() && !filter.includedInstances().contains(instanceId)) {
+			return false;
+		}
+		if (!filter.includedPlayers().isEmpty() && !matchesAnyIncludedPlayer(entry, filter.includedPlayers())) {
 			return false;
 		}
 		if (!filter.kinds().isEmpty() && !filter.kinds().contains(entry.kind)) {
@@ -154,9 +178,37 @@ public final class TimelineQuery {
 				return true;
 			}
 		}
+		if (entry.nearbyPlayers != null) {
+			for (NearbyPlayer np : entry.nearbyPlayers) {
+				if (np != null && containsIgnoreCase(np.name(), queryLower)) {
+					return true;
+				}
+			}
+		}
 		if (addonFilters != null) {
 			for (TimelineFilterContributor contributor : addonFilters) {
 				if (contributor != null && contributor.matches(entry, rawQuery)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	private static boolean matchesAnyIncludedPlayer(
+			ScrapbookEntryMetadata entry,
+			java.util.Set<String> includedPlayers) {
+		if (entry.nearbyPlayers == null || entry.nearbyPlayers.isEmpty()) {
+			return false;
+		}
+		for (NearbyPlayer np : entry.nearbyPlayers) {
+			if (np == null || !np.isValid()) {
+				continue;
+			}
+			for (String target : includedPlayers) {
+				if (np.filterKey().equalsIgnoreCase(target)
+						|| np.uuid().equalsIgnoreCase(target)
+						|| np.name().equalsIgnoreCase(target)) {
 					return true;
 				}
 			}

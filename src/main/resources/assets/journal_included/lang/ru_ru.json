@@ -288,5 +288,16 @@
   "melt_tape.bookshelf.new_book": "Новая книга",
   "melt_tape.bookshelf.empty": "Книги не найдены",
   "melt_tape.bookshelf.drop_hint": "Отпустите, чтобы убрать на полку",
-  "melt_tape.bookshelf.pages": "%s стр."
+  "melt_tape.bookshelf.pages": "%s стр.",
+  "melt_tape.menu.flip_card": "Перевернуть карточку",
+  "melt_tape.menu.flip_card_front": "Показать лицевую сторону",
+  "melt_tape.card_back.world": "Мир",
+  "melt_tape.card_back.instance": "Профиль",
+  "melt_tape.card_back.biome": "Биом",
+  "melt_tape.card_back.nearby": "Рядом",
+  "melt_tape.card_back.note_placeholder": "Нажмите, чтобы дописать заметку на обороте...",
+  "melt_tape.card_back.flip_hint": "Перевернуть",
+  "melt_tape.filter.players": "Друзья",
+  "melt_tape.filter.all_players": "Все игроки",
+  "melt_tape.moment.nearby_with": "Рядом:"
 }

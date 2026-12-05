@@ -31,23 +31,27 @@ public final class WidgetHandleRenderer {
 		return hitTest(box, 0.0f, mouseX, mouseY, editMode);
 	}
 
+	public static double[] screenToLocal(Rect box, float rotationDeg, double mouseX, double mouseY) {
+		if (box == null || Math.abs(rotationDeg) <= 0.01f) {
+			return new double[] {mouseX, mouseY};
+		}
+		double cx = box.x() + box.width() / 2.0;
+		double cy = box.y() + box.height() / 2.0;
+		double rad = -Math.toRadians(rotationDeg);
+		double cos = Math.cos(rad);
+		double sin = Math.sin(rad);
+		double dx = mouseX - cx;
+		double dy = mouseY - cy;
+		return new double[] {cx + dx * cos - dy * sin, cy + dx * sin + dy * cos};
+	}
+
 	public static HandleHit hitTest(Rect box, float rotationDeg, double mouseX, double mouseY, boolean editMode) {
 		if (box == null) {
 			return HandleHit.NONE;
 		}
-		double testX = mouseX;
-		double testY = mouseY;
-		if (Math.abs(rotationDeg) > 0.01f) {
-			double cx = box.x() + box.width() / 2.0;
-			double cy = box.y() + box.height() / 2.0;
-			double rad = -Math.toRadians(rotationDeg);
-			double cos = Math.cos(rad);
-			double sin = Math.sin(rad);
-			double dx = mouseX - cx;
-			double dy = mouseY - cy;
-			testX = cx + dx * cos - dy * sin;
-			testY = cy + dx * sin + dy * cos;
-		}
+		double[] local = screenToLocal(box, rotationDeg, mouseX, mouseY);
+		double testX = local[0];
+		double testY = local[1];
 		if (editMode) {
 			int rotCenterX = box.x() + box.width() / 2;
 			int rotCenterY = box.y() - ROTATE_STEM_LEN;

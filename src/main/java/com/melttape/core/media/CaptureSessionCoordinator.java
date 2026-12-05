@@ -5,6 +5,7 @@ import com.melttape.core.scrapbook.CanvasBook;
 import com.melttape.core.scrapbook.CanvasWidget;
 import com.melttape.core.storage.CrossInstanceLibrary;
 import com.melttape.core.storage.EntryKind;
+import com.melttape.core.storage.NearbyPlayer;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.melttape.core.storage.WorldSource;
 import java.io.ByteArrayInputStream;
@@ -53,7 +54,8 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 			String instanceName,
 			String exactTitle,
 			String playerName,
-			Map<String, String> armorSnapshot) {
+			Map<String, String> armorSnapshot,
+			List<NearbyPlayer> nearbyPlayers) {
 
 		public CaptureContext {
 			world = world != null ? world : new WorldSource("unknown", "Unknown World", false, "");
@@ -66,6 +68,22 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 			exactTitle = exactTitle == null ? "" : exactTitle.trim();
 			playerName = playerName == null ? "" : playerName.trim();
 			armorSnapshot = armorSnapshot == null ? Map.of() : Map.copyOf(armorSnapshot);
+			nearbyPlayers = nearbyPlayers == null ? List.of() : List.copyOf(nearbyPlayers);
+		}
+
+		public CaptureContext(
+				WorldSource world,
+				String dimension,
+				String biome,
+				String titlePrefix,
+				List<String> tags,
+				String instanceId,
+				String instanceName,
+				String exactTitle,
+				String playerName,
+				Map<String, String> armorSnapshot) {
+			this(world, dimension, biome, titlePrefix, tags, instanceId, instanceName,
+					exactTitle, playerName, armorSnapshot, List.of());
 		}
 
 		public CaptureContext(WorldSource world, String dimension, String biome, String titlePrefix) {
@@ -500,6 +518,7 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 		meta.fps = fps;
 		meta.playerName = ctx.playerName();
 		meta.armorSnapshot = new java.util.LinkedHashMap<>(ctx.armorSnapshot());
+		meta.nearbyPlayers = new ArrayList<>(ctx.nearbyPlayers());
 		meta.sanitize();
 		return meta;
 	}

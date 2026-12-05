@@ -15,6 +15,7 @@ public record TimelineFilter(
 		Set<String> excludedWorlds,
 		Set<String> includedInstances,
 		Set<String> excludedInstances,
+		Set<String> includedPlayers,
 		Set<EntryKind> kinds,
 		String storyId,
 		boolean favoritesOnly,
@@ -34,11 +35,28 @@ public record TimelineFilter(
 		excludedWorlds = copyImmutableSet(excludedWorlds);
 		includedInstances = copyImmutableSet(includedInstances);
 		excludedInstances = copyImmutableSet(excludedInstances);
+		includedPlayers = copyImmutableSet(includedPlayers);
 		kinds = kinds == null || kinds.isEmpty()
 				? Collections.emptySet()
 				: Collections.unmodifiableSet(EnumSet.copyOf(kinds));
 		storyId = storyId == null ? "" : storyId.trim();
 		sortOrder = sortOrder == null ? SortOrder.NEWEST_FIRST : sortOrder;
+	}
+
+	public TimelineFilter(
+			String searchText,
+			Set<String> includedWorlds,
+			Set<String> excludedWorlds,
+			Set<String> includedInstances,
+			Set<String> excludedInstances,
+			Set<EntryKind> kinds,
+			String storyId,
+			boolean favoritesOnly,
+			Long fromEpochMs,
+			Long toEpochMs,
+			SortOrder sortOrder) {
+		this(searchText, includedWorlds, excludedWorlds, includedInstances, excludedInstances,
+				Collections.emptySet(), kinds, storyId, favoritesOnly, fromEpochMs, toEpochMs, sortOrder);
 	}
 
 	public TimelineFilter(
@@ -52,7 +70,7 @@ public record TimelineFilter(
 			Long toEpochMs,
 			SortOrder sortOrder) {
 		this(searchText, includedWorlds, excludedWorlds, Collections.emptySet(), Collections.emptySet(),
-				kinds, storyId, favoritesOnly, fromEpochMs, toEpochMs, sortOrder);
+				Collections.emptySet(), kinds, storyId, favoritesOnly, fromEpochMs, toEpochMs, sortOrder);
 	}
 
 	public static Builder builder() {
@@ -82,6 +100,7 @@ public record TimelineFilter(
 		private final Set<String> excludedWorlds = new LinkedHashSet<>();
 		private final Set<String> includedInstances = new LinkedHashSet<>();
 		private final Set<String> excludedInstances = new LinkedHashSet<>();
+		private final Set<String> includedPlayers = new LinkedHashSet<>();
 		private final Set<EntryKind> kinds = EnumSet.noneOf(EntryKind.class);
 		private String storyId = "";
 		private boolean favoritesOnly = false;
@@ -154,6 +173,21 @@ public record TimelineFilter(
 			return this;
 		}
 
+		public Builder includePlayer(String playerKeyOrName) {
+			if (playerKeyOrName != null && !playerKeyOrName.isBlank()) {
+				this.includedPlayers.add(playerKeyOrName.trim());
+			}
+			return this;
+		}
+
+		public Builder includePlayers(Set<String> playerKeys) {
+			this.includedPlayers.clear();
+			if (playerKeys != null) {
+				playerKeys.forEach(this::includePlayer);
+			}
+			return this;
+		}
+
 		public Builder kinds(Set<EntryKind> kinds) {
 			this.kinds.clear();
 			if (kinds != null) {
@@ -190,6 +224,7 @@ public record TimelineFilter(
 					this.excludedWorlds,
 					this.includedInstances,
 					this.excludedInstances,
+					this.includedPlayers,
 					this.kinds,
 					this.storyId,
 					this.favoritesOnly,

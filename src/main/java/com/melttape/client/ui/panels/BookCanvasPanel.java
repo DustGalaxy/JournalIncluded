@@ -8,6 +8,7 @@ import com.melttape.client.capture.SpreadPngExporter;
 import com.melttape.client.capture.VanillaNoteBridge;
 import com.melttape.client.ui.book.BookToolbarIcons;
 import com.melttape.client.ui.book.ClientArmorBadgeRenderer;
+import com.melttape.client.ui.book.ClientCardBackRenderer;
 import com.melttape.client.ui.book.ClientItemBadgeRenderer;
 import com.melttape.client.ui.book.ClientPipNoteRenderer;
 import com.melttape.client.ui.book.DeskNotesPileWidget;
@@ -35,6 +36,7 @@ import com.melttape.core.scrapbook.BookLayoutCalculator.DraftCLayout;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.scrapbook.CanvasBook;
 import com.melttape.core.scrapbook.CanvasWidget;
+import com.melttape.core.scrapbook.CardFlipAnimator;
 import com.melttape.core.scrapbook.DrawStroke;
 import com.melttape.core.scrapbook.PaperStyle;
 import com.melttape.core.scrapbook.PipNoteData;
@@ -135,6 +137,12 @@ public final class BookCanvasPanel {
 	private record PackTabHit(Rect rect, String packId) {
 	}
 
+	private record CardFlipHit(Rect localRect, Rect widgetBox, float rotationDeg, String widgetId) {
+	}
+
+	private record CardBackNoteHit(Rect localRect, Rect widgetBox, float rotationDeg, int pageIndex, CanvasWidget widget, String currentNote) {
+	}
+
 	private final ClientStickerPackCatalog stickerCatalog = new ClientStickerPackCatalog();
 	private final ItemBadgeStylePicker badgeStylePicker = new ItemBadgeStylePicker();
 	private final InkColorPicker inkColorPicker = new InkColorPicker();
@@ -143,6 +151,9 @@ public final class BookCanvasPanel {
 	private final DeskNotesPileWidget deskNotesPileWidget = new DeskNotesPileWidget();
 	private final FrameStylePicker frameStylePicker = new FrameStylePicker();
 	private final ClientArmorBadgeRenderer armorBadgeRenderer = new ClientArmorBadgeRenderer();
+	private final CardFlipAnimator cardFlipAnimator = new CardFlipAnimator();
+	private final ClientCardBackRenderer cardBackRenderer = new ClientCardBackRenderer();
+	private long lastFlipNanos = 0L;
 	private boolean editMode = false;
 	private Rect musicPillRect = new Rect(0, 0, 0, 0);
 	private Rect favBtnRect = new Rect(0, 0, 0, 0);
@@ -171,6 +182,8 @@ public final class BookCanvasPanel {
 	private final List<CaptionHit> captionHits = new ArrayList<>();
 	private final List<StickerChoiceHit> stickerChoiceHits = new ArrayList<>();
 	private final List<PackTabHit> stickerPackTabHits = new ArrayList<>();
+	private final List<CardFlipHit> cardFlipHits = new ArrayList<>();
+	private final List<CardBackNoteHit> cardBackNoteHits = new ArrayList<>();
 
 	private boolean stickerPickerOpen = false;
 	private Rect stickerPickerRect = new Rect(0, 0, 0, 0);
@@ -380,7 +393,15 @@ public final class BookCanvasPanel {
 			int mouseY) {
 		this.clipControlHits.clear();
 		this.captionHits.clear();
+		this.cardFlipHits.clear();
+		this.cardBackNoteHits.clear();
 		this.pipNoteRenderer.clearHitRegions();
+		long nowNanos = System.nanoTime();
+		if (this.lastFlipNanos != 0L) {
+			double dtSec = Math.max(0.0, Math.min(0.05, (nowNanos - this.lastFlipNanos) / 1_000_000_000.0));
+			this.cardFlipAnimator.update(dtSec);
+		}
+		this.lastFlipNanos = nowNanos;
 		this.entryTitleRect = new Rect(0, 0, 0, 0);
 		this.musicPillRect = new Rect(0, 0, 0, 0);
 		this.favBtnRect = new Rect(0, 0, 0, 0);
@@ -1009,7 +1030,58 @@ public final class BookCanvasPanel {
 			}
 
 			switch (widget.typeId) {
-				case "photo", "clip" -> renderMediaWidget(graphics, font, box, pageIndex, widget, controller, player, entry, paper);
+				case "photo", "clip" -> {
+					float flipScaleX = this.cardFlipAnimator.horizontalScale(widget.id);
+					boolean flipping = flipScaleX < 0.999f;
+					if (flipping) {
+						float cx = box.x() + box.width() / 2.0f;
+						float cy = box.y() + box.height() / 2.0f;
+						graphics.pushPose();
+						graphics.translate(cx, cy);
+						graphics.scale(flipScaleX, 1.0f);
+						graphics.translate(-cx, -cy);
+					}
+					try {
+						if (this.cardFlipAnimator.isShowingBack(widget.id)) {
+							ScrapbookEntryMetadata widgetEntry = findWidgetEntry(controller, widget, entry);
+							ClientCardBackRenderer.BackRenderResult backRes = this.cardBackRenderer.renderCardBack(
+									graphics, font, box, widget, widgetEntry, paper, rotated || flipping,
+									this.editMode, allowTooltips, mouseX, mouseY);
+							if (backRes.flipBtnRect().width() > 0) {
+								this.cardFlipHits.add(new CardFlipHit(backRes.flipBtnRect(), box, widget.rotationDeg, widget.id));
+							}
+							if (backRes.noteRect().width() > 0) {
+								String existingNote = widget.properties.getOrDefault("backNote",
+										widgetEntry != null && widgetEntry.caption != null ? widgetEntry.caption : "");
+								this.cardBackNoteHits.add(new CardBackNoteHit(
+										backRes.noteRect(), box, widget.rotationDeg, pageIndex, widget, existingNote));
+							}
+						} else {
+							renderMediaWidget(graphics, font, box, pageIndex, widget, controller, player, entry, paper);
+							if (box.width() >= 28 && box.height() >= 24) {
+								Rect flipBtn = new Rect(box.right() - 15, box.y() + 3, 12, 11);
+								double[] localMouse = WidgetHandleRenderer.screenToLocal(box, widget.rotationDeg, mouseX, mouseY);
+								boolean cardHover = box.contains(localMouse[0], localMouse[1]);
+								boolean btnHover = flipBtn.contains(localMouse[0], localMouse[1]);
+								boolean selected = Objects.equals(widget.id, controller.selectedWidgetId());
+								if (cardHover || selected) {
+									int accent = paper.isLight() ? 0xFF0284C7 : SlateTheme.ACCENT_CYAN;
+									graphics.fill(flipBtn.x(), flipBtn.y(), flipBtn.right(), flipBtn.bottom(),
+											btnHover ? 0xDD0F172A : 0x990F172A);
+									graphics.outline(flipBtn.x(), flipBtn.y(), flipBtn.width(), flipBtn.height(),
+											btnHover ? accent : 0x88FFFFFF);
+									SlateTheme.drawCenteredText(graphics, font, "↻", flipBtn.x() + 6, flipBtn.y() + 2,
+											btnHover ? accent : 0xFFE2E8F0);
+								}
+								this.cardFlipHits.add(new CardFlipHit(flipBtn, box, widget.rotationDeg, widget.id));
+							}
+						}
+					} finally {
+						if (flipping) {
+							graphics.popPose();
+						}
+					}
+				}
 				case "item_chip" -> ClientItemBadgeRenderer.renderItemChip(
 						graphics, font, box, widget, paper, controller.library().rootDir(),
 						player, this.editMode, allowTooltips, mouseX, mouseY);
@@ -2230,6 +2302,36 @@ public final class BookCanvasPanel {
 			return true;
 		}
 
+		// Card flip corner button & back-of-card editable note
+		if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+			for (int i = this.cardFlipHits.size() - 1; i >= 0; i--) {
+				CardFlipHit hit = this.cardFlipHits.get(i);
+				double[] local = WidgetHandleRenderer.screenToLocal(hit.widgetBox(), hit.rotationDeg(), mouseX, mouseY);
+				if (hit.localRect().contains(local[0], local[1])) {
+					this.cardFlipAnimator.toggle(hit.widgetId());
+					JournalSounds.playPageTurn();
+					return true;
+				}
+			}
+			if (inlineEditor != null) {
+				for (int i = this.cardBackNoteHits.size() - 1; i >= 0; i--) {
+					CardBackNoteHit hit = this.cardBackNoteHits.get(i);
+					double[] local = WidgetHandleRenderer.screenToLocal(hit.widgetBox(), hit.rotationDeg(), mouseX, mouseY);
+					if (hit.localRect().contains(local[0], local[1])) {
+						inlineEditor.openInPlace(
+								owner,
+								hit.localRect(),
+								controller.activePaperStyle(),
+								hit.currentNote(),
+								300,
+								true,
+								nextNote -> controller.updateWidgetBackNote(hit.pageIndex(), hit.widget().id, nextNote));
+						return true;
+					}
+				}
+			}
+		}
+
 		// Hit test widgets top-to-bottom using rotation-aware hit testing
 		for (int i = page.widgets.size() - 1; i >= 0; i--) {
 			CanvasWidget widget = page.widgets.get(i);
@@ -2510,6 +2612,14 @@ public final class BookCanvasPanel {
 		items.add(MenuItem.header(Component.translatable("melt_tape.menu.widget_header")));
 
 		if ("photo".equals(widget.typeId) || "clip".equals(widget.typeId)) {
+			boolean flipped = this.cardFlipAnimator.isTargetFlipped(widget.id);
+			items.add(MenuItem.colored(
+					Component.translatable(flipped ? "melt_tape.menu.flip_card_front" : "melt_tape.menu.flip_card"),
+					SlateTheme.ACCENT_CYAN,
+					() -> {
+						this.cardFlipAnimator.toggle(widget.id);
+						JournalSounds.playPageTurn();
+					}));
 			items.add(MenuItem.item(Component.translatable("melt_tape.menu.frame_style"), () ->
 					this.frameStylePicker.open(pageIndex, widget.id, widget.frameId, controller.library().rootDir())));
 			items.add(MenuItem.colored(Component.translatable("melt_tape.menu.export_card_png"),

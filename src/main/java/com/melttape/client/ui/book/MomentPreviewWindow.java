@@ -12,6 +12,7 @@ import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.scrapbook.CanvasWidget;
 import com.melttape.core.scrapbook.DragPhysicsSpring;
 import com.melttape.core.storage.EntryKind;
+import com.melttape.core.storage.NearbyPlayer;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.melttape.core.storage.StoryCollection;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -139,9 +140,11 @@ public final class MomentPreviewWindow {
 			this.openAnimProgress = Math.min(1.0f, this.openAnimProgress + (float) (dtSec * 7.0));
 		}
 
+		ScrapbookEntryMetadata activeEntry = controller.selectedEntry().orElse(null);
+		boolean hasNearby = activeEntry != null && activeEntry.nearbyPlayers != null && !activeEntry.nearbyPlayers.isEmpty();
 		this.winW = Math.max(204, Math.min(276, (int) Math.round(screenW * 0.42)));
 		int mediaH = Math.max(88, Math.min(138, (int) Math.round((this.winW - 14) * 9.0 / 16.0)));
-		this.winH = Math.min(screenH - 40, 22 + mediaH + 64);
+		this.winH = Math.min(screenH - 40, 22 + mediaH + (hasNearby ? 78 : 64));
 
 		if (!this.positioned) {
 			this.winX = Math.max(12, (screenW - this.winW) / 2);
@@ -330,6 +333,27 @@ public final class MomentPreviewWindow {
 				+ (biomeClean.isEmpty() ? "" : " · " + biomeClean);
 		SlateTheme.drawText(graphics, font, SlateTheme.ellipsize(font, meta, mw), mx, iy, SlateTheme.TEXT_MUTED);
 		iy += 12;
+
+		if (entry.nearbyPlayers != null && !entry.nearbyPlayers.isEmpty()) {
+			String lbl = Component.translatable("melt_tape.moment.nearby_with").getString() + " ";
+			int lw = Math.min(mw / 2, font.width(lbl));
+			SlateTheme.drawText(graphics, font, SlateTheme.ellipsize(font, lbl, lw), mx, iy + 1, SlateTheme.TEXT_MUTED);
+			int hx = mx + lw + 1;
+			int maxHeads = Math.max(1, (mw - lw - 4) / 11);
+			Rect rowRect = PlayerAvatarRenderer.renderAvatarRow(
+					graphics, font, entry.nearbyPlayers, hx, iy, 9, maxHeads, SlateTheme.TEXT_MUTED);
+			if (rowRect.contains(mouseX, mouseY)) {
+				StringBuilder sb = new StringBuilder();
+				for (int i = 0; i < entry.nearbyPlayers.size(); i++) {
+					if (i > 0) {
+						sb.append(", ");
+					}
+					sb.append(entry.nearbyPlayers.get(i).name());
+				}
+				graphics.tooltip(font, Component.literal(sb.toString()), mouseX, mouseY);
+			}
+			iy += 13;
+		}
 
 		// Editable note box
 		this.noteRect = new Rect(mx, iy, mw, 16);

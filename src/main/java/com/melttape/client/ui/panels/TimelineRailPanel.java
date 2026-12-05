@@ -1,6 +1,7 @@
 package com.melttape.client.ui.panels;
 
 import com.melttape.client.ui.book.PageFlipAnimator;
+import com.melttape.client.ui.book.PlayerAvatarRenderer;
 import com.melttape.client.ui.context.ContextMenuOverlay;
 import com.melttape.client.ui.context.ContextMenuOverlay.MenuItem;
 import com.melttape.client.ui.media.JournalSounds;
@@ -9,6 +10,7 @@ import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.core.scrapbook.AlbumSessionController;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.storage.EntryKind;
+import com.melttape.core.storage.NearbyPlayer;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.melttape.core.storage.WorldSource;
 import com.melttape.core.timeline.TimelineQuery.InstanceSource;
@@ -52,6 +54,7 @@ public final class TimelineRailPanel {
 	private Rect favBtnRect = new Rect(0, 0, 0, 0);
 	private Rect instanceBtnRect = new Rect(0, 0, 0, 0);
 	private Rect worldBtnRect = new Rect(0, 0, 0, 0);
+	private Rect playerBtnRect = new Rect(0, 0, 0, 0);
 	private Rect kindBtnRect = new Rect(0, 0, 0, 0);
 	private Rect momentsBtnRect = new Rect(0, 0, 0, 0);
 	private Rect scrollLeftRect = new Rect(0, 0, 0, 0);
@@ -214,6 +217,23 @@ public final class TimelineRailPanel {
 		this.worldBtnRect = drawFilterChip(graphics, font, chipX, filterY, "◈ " + worldLabel, 54,
 				!worldFilter.isEmpty(), mouseX, mouseY);
 		chipX = this.worldBtnRect.right() + 3;
+
+		// Nearby players filter chip (shown when SMP friends exist or filter is active)
+		String playerFilter = controller.activePlayerFilterKey();
+		if (!controller.distinctNearbyPlayers().isEmpty() || !playerFilter.isEmpty()) {
+			String playerLabel = playerFilter.isEmpty()
+					? Component.translatable("melt_tape.filter.players").getString()
+					: controller.distinctNearbyPlayers().stream()
+							.filter(p -> p.filterKey().equalsIgnoreCase(playerFilter))
+							.map(NearbyPlayer::name)
+							.findFirst()
+							.orElse(playerFilter);
+			this.playerBtnRect = drawFilterChip(graphics, font, chipX, filterY, "☺ " + playerLabel, 52,
+					!playerFilter.isEmpty(), mouseX, mouseY);
+			chipX = this.playerBtnRect.right() + 3;
+		} else {
+			this.playerBtnRect = new Rect(0, 0, 0, 0);
+		}
 
 		// Kind filter chip (All / Clips / Photos)
 		EntryKind kindFilter = controller.activeKindFilter();
@@ -510,6 +530,15 @@ public final class TimelineRailPanel {
 					? formatDuration(entry.durationMs)
 					: DATE_FORMAT.format(LocalDate.ofInstant(Instant.ofEpochMilli(entry.createdEpochMs), ZoneId.systemDefault()));
 			if (focused) {
+				if (entry.nearbyPlayers != null && !entry.nearbyPlayers.isEmpty()) {
+					int headCount = Math.min(3, entry.nearbyPlayers.size());
+					int hx = imgX + 2;
+					int hy = imgY + imgH - 9;
+					for (int i = 0; i < headCount; i++) {
+						PlayerAvatarRenderer.renderMiniHead(graphics, font, entry.nearbyPlayers.get(i), hx, hy, 7);
+						hx += 8;
+					}
+				}
 				int bw = font.width(badge) + 4;
 				graphics.fill(imgX + imgW - bw, imgY + imgH - 10, imgX + imgW, imgY + imgH, 0xB8000000);
 				graphics.text(font, badge, imgX + imgW - bw + 2, imgY + imgH - 9, 0xFFF8FAFC, false);
@@ -552,6 +581,12 @@ public final class TimelineRailPanel {
 			}
 			if (this.worldBtnRect.contains(mouseX, mouseY)) {
 				controller.setActiveWorldFilterId("");
+				this.scrollOffset = 0;
+				JournalSounds.playClick();
+				return true;
+			}
+			if (this.playerBtnRect.contains(mouseX, mouseY)) {
+				controller.setActivePlayerFilter("");
 				this.scrollOffset = 0;
 				JournalSounds.playClick();
 				return true;
@@ -675,6 +710,34 @@ public final class TimelineRailPanel {
 						}));
 			}
 			contextMenu.open(this.worldBtnRect.x(), this.worldBtnRect.y(), items, font, screenW, screenH);
+			JournalSounds.playClick();
+			return true;
+		}
+
+		if (this.playerBtnRect.contains(mouseX, mouseY) && contextMenu != null) {
+			List<MenuItem> items = new ArrayList<>();
+			items.add(MenuItem.header(Component.translatable("melt_tape.filter.players")));
+			String cur = controller.activePlayerFilterKey();
+			items.add(MenuItem.colored(
+					Component.translatable("melt_tape.filter.all_players"),
+					cur.isEmpty() ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY,
+					() -> {
+						if (!cur.isEmpty()) {
+							controller.setActivePlayerFilter("");
+						}
+						this.scrollOffset = 0;
+					}));
+			for (NearbyPlayer np : controller.distinctNearbyPlayers()) {
+				boolean active = cur.equalsIgnoreCase(np.filterKey());
+				items.add(MenuItem.colored(
+						Component.literal((active ? "✓ " : "") + np.name()),
+						active ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY,
+						() -> {
+							controller.setActivePlayerFilter(np.filterKey());
+							this.scrollOffset = 0;
+						}));
+			}
+			contextMenu.open(this.playerBtnRect.x(), this.playerBtnRect.y(), items, font, screenW, screenH);
 			JournalSounds.playClick();
 			return true;
 		}

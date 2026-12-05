@@ -3,7 +3,9 @@ package com.melttape.api;
 import com.melttape.core.scrapbook.ItemBadgeStyle;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -17,6 +19,7 @@ public final class MeltTapeAddonRegistry {
 	private final Map<String, MediaExporter> exporters = new LinkedHashMap<>();
 	private final Map<String, StickerPackDescriptor> stickerPacks = new LinkedHashMap<>();
 	private final Map<String, ItemBadgeStyle> itemBadgeStyles = new LinkedHashMap<>();
+	private final Map<String, CardBackSectionProvider> cardBackProviders = new LinkedHashMap<>();
 
 	public MeltTapeAddonRegistry() {
 		registerBuiltInWidgetTypes();
@@ -54,6 +57,7 @@ public final class MeltTapeAddonRegistry {
 		Map<String, MediaExporter> stagedExporters = new LinkedHashMap<>();
 		Map<String, StickerPackDescriptor> stagedStickerPacks = new LinkedHashMap<>();
 		Map<String, ItemBadgeStyle> stagedBadgeStyles = new LinkedHashMap<>();
+		Map<String, CardBackSectionProvider> stagedCardBackProviders = new LinkedHashMap<>();
 
 		MeltTapeAddonRegistrar registrar = new MeltTapeAddonRegistrar() {
 			@Override
@@ -118,6 +122,18 @@ public final class MeltTapeAddonRegistry {
 				}
 				stagedBadgeStyles.put(id, style);
 			}
+
+			@Override
+			public void registerCardBackSectionProvider(CardBackSectionProvider provider) {
+				if (provider == null) {
+					throw new IllegalArgumentException("CardBackSectionProvider must not be null");
+				}
+				String id = requireNonBlank(provider.sectionId(), "sectionId");
+				if (cardBackProviders.containsKey(id) || stagedCardBackProviders.containsKey(id)) {
+					throw new IllegalArgumentException("Duplicate card back sectionId: " + id);
+				}
+				stagedCardBackProviders.put(id, provider);
+			}
 		};
 
 		addon.onRegister(registrar);
@@ -128,6 +144,7 @@ public final class MeltTapeAddonRegistry {
 		this.exporters.putAll(stagedExporters);
 		this.stickerPacks.putAll(stagedStickerPacks);
 		this.itemBadgeStyles.putAll(stagedBadgeStyles);
+		this.cardBackProviders.putAll(stagedCardBackProviders);
 	}
 
 	private void registerWidgetTypeInternal(WidgetTypeDescriptor descriptor) {
@@ -181,6 +198,12 @@ public final class MeltTapeAddonRegistry {
 
 	public synchronized Collection<ItemBadgeStyle> itemBadgeStyles() {
 		return Collections.unmodifiableList(new java.util.ArrayList<>(this.itemBadgeStyles.values()));
+	}
+
+	public synchronized List<CardBackSectionProvider> cardBackProviders() {
+		List<CardBackSectionProvider> list = new java.util.ArrayList<>(this.cardBackProviders.values());
+		list.sort(Comparator.comparingInt(CardBackSectionProvider::order));
+		return Collections.unmodifiableList(list);
 	}
 
 	private static String requireNonBlank(String value, String fieldName) {

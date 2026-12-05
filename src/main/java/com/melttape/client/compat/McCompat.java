@@ -7,6 +7,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.minecraft.advancements.DisplayInfo;
@@ -16,6 +17,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.Screenshot;
@@ -34,6 +37,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 //? } else if >=1.21.11 {
@@ -43,6 +47,7 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.util.Util;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;*/
 //? } else {
@@ -54,6 +59,7 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.resources.ResourceLocation;*/
 //? }
 
@@ -674,5 +680,29 @@ public final class McCompat {
 			/*this.raw.renderComponentTooltip(font, lines, mouseX, mouseY);*/
 			//? }
 		}
+	}
+
+	public static boolean drawPlayerFace(GuiDraw graphics, UUID uuid, int x, int y, int size) {
+		if (graphics == null || uuid == null || size <= 0) {
+			return false;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		if (mc == null) {
+			return false;
+		}
+		ClientPacketListener conn = mc.getConnection();
+		if (conn == null) {
+			return false;
+		}
+		PlayerInfo info = conn.getPlayerInfo(uuid);
+		if (info == null) {
+			return false;
+		}
+		//? if >=26.1 {
+		PlayerFaceExtractor.extractRenderState(graphics.raw, info.getSkin(), x, y, size);
+		//? } else {
+		/*PlayerFaceRenderer.draw(graphics.raw, info.getSkin(), x, y, size);*/
+		//? }
+		return true;
 	}
 }

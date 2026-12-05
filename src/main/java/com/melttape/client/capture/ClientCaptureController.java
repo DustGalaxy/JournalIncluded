@@ -18,6 +18,7 @@ import com.melttape.core.media.CaptureSessionCoordinator;
 import com.melttape.core.media.FfmpegLocator;
 import com.melttape.core.storage.CrossInstanceLibrary;
 import com.melttape.core.storage.DeskNotesPile;
+import com.melttape.core.storage.NearbyPlayer;
 import com.melttape.core.storage.WorldSource;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.io.IOException;
@@ -560,9 +561,24 @@ public final class ClientCaptureController {
 		String biome = McCompat.biomeId(client);
 		String playerName = client.player != null ? client.player.getName().getString() : "";
 		java.util.Map<String, String> armorSnap = ClientArmorBadgeRenderer.capturePlayerArmorSnapshot(client);
+		List<NearbyPlayer> nearbyPlayers = captureNearbyPlayers(client);
 		return new CaptureSessionCoordinator.CaptureContext(
 				world, dimension, biome, world.displayName(), extraTags,
-				instanceInfo[0], instanceInfo[1], exactTitle, playerName, armorSnap);
+				instanceInfo[0], instanceInfo[1], exactTitle, playerName, armorSnap, nearbyPlayers);
+	}
+
+	private static List<NearbyPlayer> captureNearbyPlayers(Minecraft client) {
+		if (client == null || client.level == null || client.player == null) {
+			return List.of();
+		}
+		var self = client.player;
+		double maxDistSq = 48.0 * 48.0;
+		return client.level.players().stream()
+				.filter(p -> p != null && p != self && !p.isSpectator() && p.distanceToSqr(self) <= maxDistSq)
+				.sorted(java.util.Comparator.comparingDouble(p -> p.distanceToSqr(self)))
+				.limit(12)
+				.map(p -> new NearbyPlayer(p.getUUID().toString(), p.getName().getString()))
+				.toList();
 	}
 
 	private static String[] resolveInstanceInfo(Minecraft client) {

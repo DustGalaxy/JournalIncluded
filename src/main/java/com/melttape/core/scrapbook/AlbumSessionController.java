@@ -5,6 +5,7 @@ import com.melttape.config.ConfigManager;
 import com.melttape.config.MeltTapeConfig;
 import com.melttape.core.storage.CrossInstanceLibrary;
 import com.melttape.core.storage.EntryKind;
+import com.melttape.core.storage.NearbyPlayer;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.melttape.core.storage.StoryCollection;
 import com.melttape.core.storage.WorldSource;
@@ -69,6 +70,7 @@ public final class AlbumSessionController {
 	private final Map<String, Integer> storyPageCounts = new LinkedHashMap<>();
 	private List<WorldSource> distinctWorlds = List.of();
 	private List<InstanceSource> distinctInstances = List.of();
+	private List<NearbyPlayer> distinctNearbyPlayers = List.of();
 
 	private ViewMode viewMode = ViewMode.MOMENTS;
 	private String activeStoryBookId = "";
@@ -83,6 +85,7 @@ public final class AlbumSessionController {
 	private boolean favoritesOnly = false;
 	private String activeInstanceFilterId = "";
 	private String activeWorldFilterId = "";
+	private String activePlayerFilterKey = "";
 	private EntryKind activeKindFilter = null;
 	private boolean settingsOpen = false;
 	private boolean dirty = false;
@@ -111,6 +114,7 @@ public final class AlbumSessionController {
 			refreshStoryPageCounts();
 			this.distinctWorlds = TimelineQuery.extractDistinctWorlds(this.allEntries);
 			this.distinctInstances = TimelineQuery.extractDistinctInstances(this.allEntries);
+			this.distinctNearbyPlayers = TimelineQuery.extractDistinctNearbyPlayers(this.allEntries);
 			recomputeFilteredEntries();
 
 			if (this.viewMode == ViewMode.STORY_BOOK) {
@@ -342,6 +346,10 @@ public final class AlbumSessionController {
 		return this.distinctInstances;
 	}
 
+	public List<NearbyPlayer> distinctNearbyPlayers() {
+		return this.distinctNearbyPlayers;
+	}
+
 	public ViewMode viewMode() {
 		return this.viewMode;
 	}
@@ -434,6 +442,17 @@ public final class AlbumSessionController {
 		ensureFilteredEntrySelection();
 	}
 
+	public String activePlayerFilterKey() {
+		return this.activePlayerFilterKey;
+	}
+
+	public void setActivePlayerFilter(String playerKey) {
+		String next = playerKey == null ? "" : playerKey.trim();
+		this.activePlayerFilterKey = this.activePlayerFilterKey.equals(next) ? "" : next;
+		recomputeFilteredEntries();
+		ensureFilteredEntrySelection();
+	}
+
 	public EntryKind activeKindFilter() {
 		return this.activeKindFilter;
 	}
@@ -461,6 +480,7 @@ public final class AlbumSessionController {
 		this.favoritesOnly = false;
 		this.activeInstanceFilterId = "";
 		this.activeWorldFilterId = "";
+		this.activePlayerFilterKey = "";
 		this.activeKindFilter = null;
 		recomputeFilteredEntries();
 		ensureFilteredEntrySelection();
@@ -717,6 +737,21 @@ public final class AlbumSessionController {
 			copy.properties.remove("caption");
 		} else {
 			copy.properties.put("caption", caption.trim());
+		}
+		this.activeBook.updateWidget(pageIndex, copy);
+		commitBookMutation();
+	}
+
+	public void updateWidgetBackNote(int pageIndex, String widgetId, String note) {
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty()) {
+			return;
+		}
+		CanvasWidget copy = found.get().copy();
+		if (note == null || note.isBlank()) {
+			copy.properties.remove("backNote");
+		} else {
+			copy.properties.put("backNote", note.trim());
 		}
 		this.activeBook.updateWidget(pageIndex, copy);
 		commitBookMutation();
@@ -1491,6 +1526,9 @@ public final class AlbumSessionController {
 		}
 		if (!this.activeInstanceFilterId.isEmpty()) {
 			builder.includeInstance(this.activeInstanceFilterId);
+		}
+		if (!this.activePlayerFilterKey.isEmpty()) {
+			builder.includePlayer(this.activePlayerFilterKey);
 		}
 		if (this.activeKindFilter != null) {
 			builder.kinds(EnumSet.of(this.activeKindFilter));

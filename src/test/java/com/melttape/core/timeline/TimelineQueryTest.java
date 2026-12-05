@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.melttape.api.TimelineFilterContributor;
 import com.melttape.core.storage.EntryKind;
+import com.melttape.core.storage.NearbyPlayer;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.melttape.core.storage.WorldSource;
 import java.time.Instant;
@@ -88,6 +89,32 @@ class TimelineQueryTest {
 		TimelineFilter instSearch = TimelineFilter.builder().searchText("Hardcore Profile").build();
 		assertEquals(List.of("e2".equals("x") ? "x" : "e2", "e3").size(),
 				TimelineQuery.filterAndSort(all, instSearch, List.of()).size());
+
+		// Nearby players deduplication, filtering, and search
+		e1.nearbyPlayers = new java.util.ArrayList<>(List.of(
+				new NearbyPlayer("uuid-alex", "Alex"),
+				new NearbyPlayer("uuid-alex", "Alex"),
+				new NearbyPlayer("", "   ")));
+		e1.extraFields.put("  weather ", " rain ");
+		e1.sanitize();
+		assertEquals(1, e1.nearbyPlayers.size());
+		assertEquals("rain", e1.extraFields.get("weather"));
+
+		e2.nearbyPlayers = new java.util.ArrayList<>(List.of(
+				new NearbyPlayer("uuid-steve", "Steve"),
+				new NearbyPlayer("uuid-alex", "Alex")));
+		e2.sanitize();
+
+		List<NearbyPlayer> distinctPlayers = TimelineQuery.extractDistinctNearbyPlayers(all);
+		assertEquals(List.of("Alex", "Steve"), distinctPlayers.stream().map(NearbyPlayer::name).toList());
+
+		TimelineFilter steveFilter = TimelineFilter.builder().includePlayer("uuid-steve").build();
+		assertEquals(List.of("e2"),
+				TimelineQuery.filterAndSort(all, steveFilter, List.of()).stream().map(e -> e.id).toList());
+
+		TimelineFilter alexSearch = TimelineFilter.builder().searchText("alex").build();
+		assertEquals(List.of("e2", "e1"),
+				TimelineQuery.filterAndSort(all, alexSearch, List.of()).stream().map(e -> e.id).toList());
 	}
 
 	private static ScrapbookEntryMetadata entry(

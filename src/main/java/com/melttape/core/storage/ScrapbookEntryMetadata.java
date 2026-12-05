@@ -33,6 +33,8 @@ public final class ScrapbookEntryMetadata {
 	public int fps = 0;
 	public String playerName = "";
 	public Map<String, String> armorSnapshot = new LinkedHashMap<>();
+	public List<NearbyPlayer> nearbyPlayers = new ArrayList<>();
+	public Map<String, String> extraFields = new LinkedHashMap<>();
 
 	public ScrapbookEntryMetadata() {
 	}
@@ -75,10 +77,31 @@ public final class ScrapbookEntryMetadata {
 		this.height = Math.max(0, this.height);
 		this.fps = Math.max(0, this.fps);
 		this.playerName = this.playerName == null ? "" : this.playerName.trim();
-		this.armorSnapshot = sanitizeArmorSnapshot(this.armorSnapshot);
+		this.armorSnapshot = sanitizeStringMap(this.armorSnapshot);
+		this.nearbyPlayers = sanitizeNearbyPlayers(this.nearbyPlayers);
+		this.extraFields = sanitizeStringMap(this.extraFields);
 	}
 
-	private static Map<String, String> sanitizeArmorSnapshot(Map<String, String> raw) {
+	private static List<NearbyPlayer> sanitizeNearbyPlayers(List<NearbyPlayer> raw) {
+		List<NearbyPlayer> cleaned = new ArrayList<>();
+		if (raw == null) {
+			return cleaned;
+		}
+		Map<String, NearbyPlayer> byKey = new LinkedHashMap<>();
+		for (NearbyPlayer p : raw) {
+			if (p == null) {
+				continue;
+			}
+			NearbyPlayer normalized = new NearbyPlayer(p.uuid(), p.name());
+			if (normalized.isValid()) {
+				byKey.putIfAbsent(normalized.filterKey(), normalized);
+			}
+		}
+		cleaned.addAll(byKey.values());
+		return cleaned;
+	}
+
+	private static Map<String, String> sanitizeStringMap(Map<String, String> raw) {
 		Map<String, String> cleaned = new LinkedHashMap<>();
 		if (raw == null) {
 			return cleaned;
