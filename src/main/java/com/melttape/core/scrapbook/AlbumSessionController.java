@@ -61,7 +61,7 @@ public final class AlbumSessionController {
 
 	private final CrossInstanceLibrary library;
 	private final ConfigManager configManager;
-	private final Collection<TimelineFilterContributor> addonFilters;
+	private Collection<TimelineFilterContributor> addonFilters;
 	private final AtomicInteger widgetSeq = new AtomicInteger(0);
 
 	private List<ScrapbookEntryMetadata> allEntries = List.of();
@@ -101,6 +101,12 @@ public final class AlbumSessionController {
 
 	public CrossInstanceLibrary library() {
 		return this.library;
+	}
+
+	public void setAddonFilters(Collection<TimelineFilterContributor> addonFilters) {
+		this.addonFilters = addonFilters != null ? addonFilters : List.of();
+		recomputeFilteredEntries();
+		ensureFilteredEntrySelection();
 	}
 
 	public MeltTapeConfig config() {

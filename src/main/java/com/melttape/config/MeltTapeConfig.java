@@ -77,6 +77,7 @@ public final class MeltTapeConfig {
 	public boolean lastBookShelved = false;
 	public Set<String> excludedWorlds = new LinkedHashSet<>();
 	public Set<String> includedWorlds = new LinkedHashSet<>();
+	public Set<String> disabledAddons = new LinkedHashSet<>();
 
 	/**
 	 * Clamps numeric settings and normalizes null or invalid collections/strings.
@@ -117,6 +118,7 @@ public final class MeltTapeConfig {
 
 		this.excludedWorlds = sanitizeWorldSet(this.excludedWorlds);
 		this.includedWorlds = sanitizeWorldSet(this.includedWorlds);
+		this.disabledAddons = sanitizeWorldSet(this.disabledAddons);
 		if (this.advancementPreset == null) {
 			this.advancementPreset = AdvancementTriggerPreset.KEY_MILESTONES;
 		}

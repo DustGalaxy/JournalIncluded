@@ -331,4 +331,94 @@ class MeltTapeAddonRegistryTest {
 		};
 		assertThrows(IllegalArgumentException.class, () -> registry.registerAddon(duplicateSectionAddon));
 	}
+
+	@Test
+	void disablesAndReEnablesAddonComponentsWithoutAffectingBuiltIns() {
+		MeltTapeAddonRegistry registry = new MeltTapeAddonRegistry();
+		registry.registerBuiltInExporter(new MediaExporter() {
+			@Override
+			public String formatId() {
+				return "builtin_png";
+			}
+
+			@Override
+			public String fileExtension() {
+				return "png";
+			}
+
+			@Override
+			public boolean isAvailable() {
+				return true;
+			}
+
+			@Override
+			public void export(Path sourceSbClip, Path targetFile) {
+			}
+		});
+
+		MeltTapeAddon toggleAddon = new MeltTapeAddon() {
+			@Override
+			public String addonId() {
+				return "toggle_addon";
+			}
+
+			@Override
+			public String displayName() {
+				return "Toggle Addon";
+			}
+
+			@Override
+			public void onRegister(MeltTapeAddonRegistrar registrar) {
+				registrar.registerWidgetType(
+						new WidgetTypeDescriptor("toggle_widget", "addon.toggle", 32, 32, false, false));
+				registrar.registerTimelineFilter(new TimelineFilterContributor() {
+					@Override
+					public String filterId() {
+						return "toggle_filter";
+					}
+
+					@Override
+					public boolean matches(ScrapbookEntryMetadata entry, String queryToken) {
+						return false;
+					}
+				});
+				registrar.registerCardBackSectionProvider(new CardBackSectionProvider() {
+					@Override
+					public String sectionId() {
+						return "toggle_section";
+					}
+
+					@Override
+					public String titleTranslationKey() {
+						return "addon.section";
+					}
+
+					@Override
+					public List<SectionRow> buildRows(ScrapbookEntryMetadata entry, CanvasWidget widget) {
+						return List.of(new SectionRow("A", "B"));
+					}
+				});
+			}
+		};
+
+		registry.registerAddon(toggleAddon);
+		assertEquals(1, registry.addonSummaries().size());
+		MeltTapeAddonRegistry.AddonSummary summary = registry.addonSummaries().get(0);
+		assertTrue(summary.enabled());
+		assertEquals(1, summary.widgetCount());
+		assertEquals(1, summary.filterCount());
+		assertEquals(1, summary.cardBackSectionCount());
+
+		registry.setAddonEnabled("toggle_addon", false);
+		assertTrue(registry.findWidgetType("toggle_widget").isEmpty());
+		assertTrue(registry.findWidgetType("photo").isPresent());
+		assertEquals(0, registry.timelineFilters().size());
+		assertEquals(0, registry.cardBackProviders().size());
+		assertEquals(1, registry.exporters().size());
+
+		registry.setAddonEnabled("toggle_addon", true);
+		assertTrue(registry.findWidgetType("toggle_widget").isPresent());
+		assertEquals(1, registry.timelineFilters().size());
+		assertEquals(1, registry.cardBackProviders().size());
+	}
 }

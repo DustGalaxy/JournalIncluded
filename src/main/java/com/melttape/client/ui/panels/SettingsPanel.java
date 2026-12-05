@@ -1,6 +1,7 @@
 package com.melttape.client.ui.panels;
 
 import com.melttape.MeltTapeClientMod;
+import com.melttape.api.MeltTapeAddonRegistry.AddonSummary;
 import com.melttape.client.capture.ClientCaptureController;
 import com.melttape.client.ui.book.AdvancementFilterOverlay;
 import com.melttape.client.ui.book.PageFlipAnimator;
@@ -18,6 +19,8 @@ import com.melttape.core.scrapbook.BookCoverStyle;
 import com.melttape.core.scrapbook.BookLayoutCalculator.DraftCLayout;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.scrapbook.PaperStyle;
+import com.melttape.core.scrapbook.TextWrapHelper;
+import com.melttape.core.scrapbook.TextWrapHelper.WrappedLine;
 import com.melttape.core.storage.WorldSource;
 import com.melttape.client.compat.McCompat;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -27,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.Font;
 import com.melttape.client.compat.McCompat.GuiDraw;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
@@ -40,7 +44,20 @@ public final class SettingsPanel {
 	private record WorldToggleHit(Rect rect, String worldId) {
 	}
 
+	private record AddonToggleHit(Rect rect, String addonId) {
+	}
+
+	private enum RightTab {
+		GENERAL,
+		ADDONS
+	}
+
 	private static final int[] FPS_PRESETS = {10, 15, 20, 24, 30, 45, 60};
+
+	private RightTab rightTab = RightTab.GENERAL;
+	private Rect tabGeneralBtn = new Rect(0, 0, 0, 0);
+	private Rect tabAddonsBtn = new Rect(0, 0, 0, 0);
+	private Rect openModsFolderBtn = new Rect(0, 0, 0, 0);
 
 	private Rect backBtn = new Rect(0, 0, 0, 0);
 	private Rect preMinusBtn = new Rect(0, 0, 0, 0);
@@ -70,6 +87,7 @@ public final class SettingsPanel {
 	private Rect ffmpegBtn = new Rect(0, 0, 0, 0);
 	private Rect ffmpegBinBtn = new Rect(0, 0, 0, 0);
 	private final List<WorldToggleHit> worldHits = new ArrayList<>();
+	private final List<AddonToggleHit> addonHits = new ArrayList<>();
 
 	public Rect advConfigBtnRect() {
 		return this.advConfigBtn;
@@ -214,80 +232,155 @@ public final class SettingsPanel {
 				left.right() - font.width(leftNum) - 8, left.bottom() - 12, paper.textMuted(), paper);
 		graphics.disableScissor();
 
-		// Right Page: Binding, World Filters & Archive
+		// Right Page: General / Addons tabs + Back
 		graphics.enableScissor(right.x(), right.y(), right.right(), right.bottom());
 		int rx = right.x() + 10;
 		int rw = right.width() - 20;
 		int ry = right.y() + 5;
 
 		String backLabel = "← " + Component.translatable("melt_tape.screen.settings.back").getString();
-		int backW = Math.min(64, font.width(backLabel) + 8);
+		int backW = Math.min(54, font.width(backLabel) + 8);
 		this.backBtn = new Rect(right.right() - 8 - backW, ry - 1, backW, 13);
 		drawInkChip(graphics, font, this.backBtn, SlateTheme.ellipsize(font, backLabel, backW - 4),
 				true, paper, mouseX, mouseY);
 
-		SlateTheme.drawPaperText(graphics, font,
-				SlateTheme.ellipsize(font, Component.translatable("melt_tape.screen.timeline.all_worlds"), rw - backW - 6),
-				rx, ry + 1, paper.textMuted(), paper);
+		List<AddonSummary> addons = MeltTapeClientMod.addonRegistry().addonSummaries();
+		int tabsMaxW = Math.max(40, this.backBtn.x() - rx - 4);
+		String genLbl = Component.translatable("melt_tape.settings.tab.general").getString();
+		String addLbl = Component.translatable("melt_tape.settings.tab.addons").getString()
+				+ (addons.isEmpty() ? "" : " (" + addons.size() + ")");
+		int genW = Math.min(tabsMaxW / 2, Math.max(34, font.width(genLbl) + 8));
+		int addW = Math.min(tabsMaxW - genW - 3, Math.max(38, font.width(addLbl) + 8));
+		this.tabGeneralBtn = new Rect(rx, ry - 1, genW, 13);
+		this.tabAddonsBtn = new Rect(rx + genW + 3, ry - 1, addW, 13);
+		drawInkChip(graphics, font, this.tabGeneralBtn, SlateTheme.ellipsize(font, genLbl, genW - 4),
+				this.rightTab == RightTab.GENERAL, paper, mouseX, mouseY);
+		drawInkChip(graphics, font, this.tabAddonsBtn, SlateTheme.ellipsize(font, addLbl, addW - 4),
+				this.rightTab == RightTab.ADDONS, paper, mouseX, mouseY);
 		drawHeaderRule(graphics, right, paper);
 		ry += 18;
 
-		this.coverBtn = new Rect(rx, ry, rw, 15);
-		drawInkRowBtn(graphics, font, this.coverBtn,
-				Component.translatable(coverStyle.translationKey()), false, paper, mouseX, mouseY);
-		ry += 19;
-
-		this.paperBtn = new Rect(rx, ry, rw, 15);
-		drawInkRowBtn(graphics, font, this.paperBtn,
-				Component.translatable(paper.translationKey()), false, paper, mouseX, mouseY);
-		ry += 19;
-
-		this.uiThemeBtn = new Rect(rx, ry, rw, 15);
-		drawInkRowBtn(graphics, font, this.uiThemeBtn,
-				Component.translatable(cfg.uiTheme.translationKey()), false, paper, mouseX, mouseY);
-		SlateTheme.drawThemeSwatch(graphics, rx + 4, ry + 3, 9, cfg.uiTheme);
-		ry += 20;
-
-		// World visibility checkboxes directly in the journal archive
 		this.worldHits.clear();
-		List<WorldSource> worlds = controller.distinctWorlds();
-		for (int i = 0; i < Math.min(3, worlds.size()); i++) {
-			WorldSource world = worlds.get(i);
-			boolean excluded = controller.isWorldExcluded(world.worldId());
-			Rect wRect = new Rect(rx, ry, rw, 13);
-			this.worldHits.add(new WorldToggleHit(wRect, world.worldId()));
-			boolean hoverW = wRect.contains(mouseX, mouseY);
-			String check = excluded ? "[ ]" : "[✓]";
-			int checkColor = excluded ? paper.textMuted() : (paper.isLight() ? 0xFF0284C7 : SlateTheme.ACCENT_CYAN);
-			SlateTheme.drawPaperText(graphics, font, check, rx + 2, ry + 2, checkColor, paper);
-			String wLabel = SlateTheme.ellipsize(font, world.displayName(), rw - 24);
-			SlateTheme.drawPaperText(graphics, font, wLabel, rx + 20, ry + 2,
-					excluded ? paper.textMuted() : (hoverW ? checkColor : paper.textPrimary()), paper);
-			ry += 15;
-		}
+		this.addonHits.clear();
+		if (this.rightTab == RightTab.ADDONS) {
+			this.coverBtn = new Rect(0, 0, 0, 0);
+			this.paperBtn = new Rect(0, 0, 0, 0);
+			this.uiThemeBtn = new Rect(0, 0, 0, 0);
+			this.ffmpegBtn = new Rect(0, 0, 0, 0);
+			this.ffmpegBinBtn = new Rect(0, 0, 0, 0);
 
-		// Library path & FFmpeg at bottom of right page
-		int footerY = Math.max(ry + 4, right.bottom() - 56);
-		String libPath = SlateTheme.ellipsize(font, controller.library().rootDir().toString(), rw);
-		SlateTheme.drawPaperText(graphics, font, libPath, rx, footerY, paper.textMuted(), paper);
+			this.openModsFolderBtn = new Rect(rx, ry, rw, 15);
+			drawInkRowBtn(graphics, font, this.openModsFolderBtn,
+					Component.translatable("melt_tape.settings.addons.open_mods"), false, paper, mouseX, mouseY);
+			ry += 20;
 
-		boolean ffmpegReady = ClientCaptureController.instance() != null
-				&& ClientCaptureController.instance().resolveFfmpeg().isPresent();
-		int binW = 34;
-		this.ffmpegBtn = new Rect(rx, footerY + 12, Math.max(40, rw - binW - 4), 15);
-		this.ffmpegBinBtn = new Rect(rx + rw - binW, footerY + 12, binW, 15);
-		drawInkRowBtn(graphics, font, this.ffmpegBtn,
-				Component.translatable(ffmpegReady
-						? "melt_tape.screen.settings.ffmpeg_ready"
-						: "melt_tape.screen.settings.ffmpeg_download"),
-				ffmpegReady, paper, mouseX, mouseY);
-		drawInkChip(graphics, font, this.ffmpegBinBtn,
-				Component.translatable("melt_tape.screen.settings.ffmpeg_bin").getString(),
-				false, paper, mouseX, mouseY);
-		if (!ffmpegReady) {
-			String hint = SlateTheme.ellipsize(font,
-					Component.translatable("melt_tape.screen.settings.ffmpeg_hint").getString(), rw);
-			SlateTheme.drawPaperText(graphics, font, hint, rx, footerY + 30, paper.textMuted(), paper);
+			if (addons.isEmpty()) {
+				int boxH = Math.max(48, right.bottom() - ry - 20);
+				graphics.fill(rx, ry, rx + rw, ry + boxH, SlateTheme.withAlpha(paper.cardBg(), 0x88));
+				graphics.outline(rx, ry, rw, boxH, SlateTheme.withAlpha(paper.borderColor(), 0x77));
+				String emptyTitle = Component.translatable("melt_tape.settings.addons.empty_title").getString();
+				SlateTheme.drawPaperText(graphics, font,
+						SlateTheme.ellipsize(font, emptyTitle, rw - 10),
+						rx + 5, ry + 6, paper.textPrimary(), paper);
+				String hint = Component.translatable("melt_tape.settings.addons.empty_hint").getString();
+				List<WrappedLine> lines = TextWrapHelper.wrap(hint, Math.max(24, rw - 10), font::width);
+				int hy = ry + 19;
+				for (WrappedLine line : lines) {
+					if (hy + 9 > ry + boxH - 4) {
+						break;
+					}
+					SlateTheme.drawPaperText(graphics, font, line.text(), rx + 5, hy, paper.textMuted(), paper);
+					hy += 10;
+				}
+			} else {
+				int maxRows = Math.max(1, (right.bottom() - ry - 18) / 28);
+				for (int i = 0; i < Math.min(maxRows, addons.size()); i++) {
+					AddonSummary addon = addons.get(i);
+					int rowH = 25;
+					int accent = paper.isLight() ? 0xFF0284C7 : SlateTheme.ACCENT_CYAN;
+					graphics.fill(rx, ry, rx + rw, ry + rowH, SlateTheme.withAlpha(paper.cardBg(), 0x99));
+					graphics.outline(rx, ry, rw, rowH,
+							addon.enabled() ? SlateTheme.withAlpha(accent, 0x88) : SlateTheme.withAlpha(paper.borderColor(), 0x66));
+
+					int toggleW = 34;
+					Rect toggleRect = new Rect(rx + rw - toggleW - 4, ry + 6, toggleW, 13);
+					this.addonHits.add(new AddonToggleHit(toggleRect, addon.addonId()));
+					String stateLbl = Component.translatable(addon.enabled()
+							? "melt_tape.settings.addons.enabled"
+							: "melt_tape.settings.addons.disabled").getString();
+					drawInkChip(graphics, font, toggleRect, SlateTheme.ellipsize(font, stateLbl, toggleW - 4),
+							addon.enabled(), paper, mouseX, mouseY);
+
+					int textW = Math.max(20, rw - toggleW - 12);
+					SlateTheme.drawPaperText(graphics, font,
+							SlateTheme.ellipsize(font, addon.displayName(), textW),
+							rx + 5, ry + 4, addon.enabled() ? paper.textPrimary() : paper.textMuted(), paper);
+					String meta = addon.addonId() + " · " + formatAddonCounts(addon);
+					SlateTheme.drawPaperText(graphics, font,
+							SlateTheme.ellipsize(font, meta, textW),
+							rx + 5, ry + 14, paper.textMuted(), paper);
+					ry += 28;
+				}
+			}
+		} else {
+			this.openModsFolderBtn = new Rect(0, 0, 0, 0);
+
+			this.coverBtn = new Rect(rx, ry, rw, 15);
+			drawInkRowBtn(graphics, font, this.coverBtn,
+					Component.translatable(coverStyle.translationKey()), false, paper, mouseX, mouseY);
+			ry += 19;
+
+			this.paperBtn = new Rect(rx, ry, rw, 15);
+			drawInkRowBtn(graphics, font, this.paperBtn,
+					Component.translatable(paper.translationKey()), false, paper, mouseX, mouseY);
+			ry += 19;
+
+			this.uiThemeBtn = new Rect(rx, ry, rw, 15);
+			drawInkRowBtn(graphics, font, this.uiThemeBtn,
+					Component.translatable(cfg.uiTheme.translationKey()), false, paper, mouseX, mouseY);
+			SlateTheme.drawThemeSwatch(graphics, rx + 4, ry + 3, 9, cfg.uiTheme);
+			ry += 20;
+
+			// World visibility checkboxes directly in the journal archive
+			List<WorldSource> worlds = controller.distinctWorlds();
+			for (int i = 0; i < Math.min(3, worlds.size()); i++) {
+				WorldSource world = worlds.get(i);
+				boolean excluded = controller.isWorldExcluded(world.worldId());
+				Rect wRect = new Rect(rx, ry, rw, 13);
+				this.worldHits.add(new WorldToggleHit(wRect, world.worldId()));
+				boolean hoverW = wRect.contains(mouseX, mouseY);
+				String check = excluded ? "[ ]" : "[✓]";
+				int checkColor = excluded ? paper.textMuted() : (paper.isLight() ? 0xFF0284C7 : SlateTheme.ACCENT_CYAN);
+				SlateTheme.drawPaperText(graphics, font, check, rx + 2, ry + 2, checkColor, paper);
+				String wLabel = SlateTheme.ellipsize(font, world.displayName(), rw - 24);
+				SlateTheme.drawPaperText(graphics, font, wLabel, rx + 20, ry + 2,
+						excluded ? paper.textMuted() : (hoverW ? checkColor : paper.textPrimary()), paper);
+				ry += 15;
+			}
+
+			// Library path & FFmpeg at bottom of right page
+			int footerY = Math.max(ry + 4, right.bottom() - 56);
+			String libPath = SlateTheme.ellipsize(font, controller.library().rootDir().toString(), rw);
+			SlateTheme.drawPaperText(graphics, font, libPath, rx, footerY, paper.textMuted(), paper);
+
+			boolean ffmpegReady = ClientCaptureController.instance() != null
+					&& ClientCaptureController.instance().resolveFfmpeg().isPresent();
+			int binW = 34;
+			this.ffmpegBtn = new Rect(rx, footerY + 12, Math.max(40, rw - binW - 4), 15);
+			this.ffmpegBinBtn = new Rect(rx + rw - binW, footerY + 12, binW, 15);
+			drawInkRowBtn(graphics, font, this.ffmpegBtn,
+					Component.translatable(ffmpegReady
+							? "melt_tape.screen.settings.ffmpeg_ready"
+							: "melt_tape.screen.settings.ffmpeg_download"),
+					ffmpegReady, paper, mouseX, mouseY);
+			drawInkChip(graphics, font, this.ffmpegBinBtn,
+					Component.translatable("melt_tape.screen.settings.ffmpeg_bin").getString(),
+					false, paper, mouseX, mouseY);
+			if (!ffmpegReady) {
+				String hint = SlateTheme.ellipsize(font,
+						Component.translatable("melt_tape.screen.settings.ffmpeg_hint").getString(), rw);
+				SlateTheme.drawPaperText(graphics, font, hint, rx, footerY + 30, paper.textMuted(), paper);
+			}
 		}
 
 		String rightNum = "— II —";
@@ -324,6 +417,43 @@ public final class SettingsPanel {
 				flipAnimator.trigger(-1);
 			}
 			return true;
+		}
+		if (this.tabGeneralBtn.contains(mouseX, mouseY)) {
+			this.rightTab = RightTab.GENERAL;
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.tabAddonsBtn.contains(mouseX, mouseY)) {
+			this.rightTab = RightTab.ADDONS;
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.openModsFolderBtn.contains(mouseX, mouseY)) {
+			try {
+				Path modsDir = FabricLoader.getInstance().getGameDir().resolve("mods");
+				Files.createDirectories(modsDir);
+				McCompat.openPath(modsDir);
+			} catch (IOException ignored) {
+				// Ignore OS explorer launch failure
+			}
+			JournalSounds.playClick();
+			return true;
+		}
+		for (AddonToggleHit hit : this.addonHits) {
+			if (hit.rect().contains(mouseX, mouseY)) {
+				boolean currentlyEnabled = MeltTapeClientMod.addonRegistry().isAddonEnabled(hit.addonId());
+				boolean nextEnabled = !currentlyEnabled;
+				if (nextEnabled) {
+					cfg.disabledAddons.remove(hit.addonId());
+				} else {
+					cfg.disabledAddons.add(hit.addonId());
+				}
+				cfgMgr.save();
+				MeltTapeClientMod.addonRegistry().setDisabledAddons(cfg.disabledAddons);
+				controller.setAddonFilters(MeltTapeClientMod.addonRegistry().timelineFilters());
+				JournalSounds.playClick();
+				return true;
+			}
 		}
 		if (this.preMinusBtn.contains(mouseX, mouseY)) {
 			cfg.preSeconds -= 5;
@@ -537,6 +667,12 @@ public final class SettingsPanel {
 			return true;
 		}
 		return false;
+	}
+
+	private static String formatAddonCounts(AddonSummary addon) {
+		int total = addon.widgetCount() + addon.filterCount() + addon.exporterCount()
+				+ addon.stickerPackCount() + addon.badgeStyleCount() + addon.cardBackSectionCount();
+		return Component.translatable("melt_tape.settings.addons.components", total).getString();
 	}
 
 	private static void drawInkCheck(

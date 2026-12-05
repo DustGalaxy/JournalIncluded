@@ -5,6 +5,7 @@
 ### Added
 - **Flip Card Back & Addon Section API**: Click the top-right flip button (or choose *Flip Card* in the right-click menu) on any photo or clip card to smoothly flip it over to a postcard-style back showing date, world/server, profile, biome, nearby players, an editable postcard note, and custom sections from `CardBackSectionProvider` addons.
 - **Nearby Players ("Who Was There")**: Automatically captures nearby non-spectator players (UUID + name within 48 blocks) when taking photos or clips, renders miniature skin heads on card backs, the Moment Preview window, and Timeline focus cards, and adds a **Friends** filter chip & player-name search to the timeline rail.
+- **In-Game Addon Manager**: Added an **Addons** tab in Settings to inspect installed addons, see their contributed components, toggle them on/off at runtime (persisted in `journal_included.json`), and open the `mods/` folder in one click.
 
 ## [1.0.0] - 2026-12-05
 

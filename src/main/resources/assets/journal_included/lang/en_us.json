@@ -299,5 +299,13 @@
   "melt_tape.card_back.flip_hint": "Flip card",
   "melt_tape.filter.players": "Friends",
   "melt_tape.filter.all_players": "All Players",
-  "melt_tape.moment.nearby_with": "With:"
+  "melt_tape.moment.nearby_with": "With:",
+  "melt_tape.settings.tab.general": "General",
+  "melt_tape.settings.tab.addons": "Addons",
+  "melt_tape.settings.addons.open_mods": "Open mods/ Folder",
+  "melt_tape.settings.addons.empty_title": "No addons installed yet",
+  "melt_tape.settings.addons.empty_hint": "Drop Journal Included addon .jar mods (using the journal_included_addon entrypoint) into your mods/ folder and restart Minecraft. Installed addons can be viewed and toggled here.",
+  "melt_tape.settings.addons.enabled": "ON",
+  "melt_tape.settings.addons.disabled": "OFF",
+  "melt_tape.settings.addons.components": "%s feature(s)"
 }

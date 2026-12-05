@@ -74,4 +74,18 @@ class ConfigManagerTest {
 		assertTrue(manager.config().clipBufferEnabled);
 		assertFalse(manager.config().spyglassCameraEnabled);
 	}
+
+	@Test
+	void persistsDisabledAddonsAndSanitizesBlanks() {
+		Path cfgPath = this.tempDir.resolve("journal_included.json");
+		ConfigManager manager = new ConfigManager(cfgPath);
+		manager.config().disabledAddons.add("  atlas_addon  ");
+		manager.config().disabledAddons.add("   ");
+		manager.save();
+
+		ConfigManager reloaded = new ConfigManager(cfgPath);
+		reloaded.load();
+		assertEquals(1, reloaded.config().disabledAddons.size());
+		assertTrue(reloaded.config().disabledAddons.contains("atlas_addon"));
+	}
 }

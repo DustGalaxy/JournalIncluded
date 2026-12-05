@@ -299,5 +299,13 @@
   "melt_tape.card_back.flip_hint": "Перевернуть",
   "melt_tape.filter.players": "Друзья",
   "melt_tape.filter.all_players": "Все игроки",
-  "melt_tape.moment.nearby_with": "Рядом:"
+  "melt_tape.moment.nearby_with": "Рядом:",
+  "melt_tape.settings.tab.general": "Общие",
+  "melt_tape.settings.tab.addons": "Аддоны",
+  "melt_tape.settings.addons.open_mods": "Открыть папку mods/",
+  "melt_tape.settings.addons.empty_title": "Аддоны пока не установлены",
+  "melt_tape.settings.addons.empty_hint": "Положите .jar-моды аддонов для Journal Included (entrypoint journal_included_addon) в папку mods/ и перезапустите игру. После этого ими можно управлять прямо здесь.",
+  "melt_tape.settings.addons.enabled": "ВКЛ",
+  "melt_tape.settings.addons.disabled": "ВЫКЛ",
+  "melt_tape.settings.addons.components": "компонентов: %s"
 }

@@ -55,6 +55,7 @@ public final class MeltTapeClientMod implements ClientModInitializer {
 				FfmpegMediaExporter.Format.GIF,
 				() -> ClientCaptureController.instance().resolveFfmpeg()));
 		discoverAddons(addonRegistry);
+		addonRegistry.setDisabledAddons(configManager.config().disabledAddons);
 
 		registerKeyMappings();
 		registerTickAndLifecycleHandlers();

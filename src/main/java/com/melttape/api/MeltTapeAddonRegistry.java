@@ -1,19 +1,45 @@
 package com.melttape.api;
 
 import com.melttape.core.scrapbook.ItemBadgeStyle;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Central registry for built-in and addon-contributed widget types, timeline filters, and media exporters.
  */
 public final class MeltTapeAddonRegistry {
+	public record AddonSummary(
+			String addonId,
+			String displayName,
+			boolean enabled,
+			int widgetCount,
+			int filterCount,
+			int exporterCount,
+			int stickerPackCount,
+			int badgeStyleCount,
+			int cardBackSectionCount) {
+	}
+
+	private record AddonOwnership(
+			Set<String> widgetIds,
+			Set<String> filterIds,
+			Set<String> exporterIds,
+			Set<String> stickerPackIds,
+			Set<String> badgeStyleIds,
+			Set<String> cardBackSectionIds) {
+	}
+
 	private final Map<String, MeltTapeAddon> addons = new LinkedHashMap<>();
+	private final Map<String, AddonOwnership> ownership = new LinkedHashMap<>();
+	private final Set<String> disabledAddonIds = new LinkedHashSet<>();
 	private final Map<String, WidgetTypeDescriptor> widgetTypes = new LinkedHashMap<>();
 	private final Map<String, TimelineFilterContributor> timelineFilters = new LinkedHashMap<>();
 	private final Map<String, MediaExporter> exporters = new LinkedHashMap<>();
@@ -139,6 +165,13 @@ public final class MeltTapeAddonRegistry {
 		addon.onRegister(registrar);
 
 		this.addons.put(addonId, addon);
+		this.ownership.put(addonId, new AddonOwnership(
+				Set.copyOf(stagedWidgets.keySet()),
+				Set.copyOf(stagedFilters.keySet()),
+				Set.copyOf(stagedExporters.keySet()),
+				Set.copyOf(stagedStickerPacks.keySet()),
+				Set.copyOf(stagedBadgeStyles.keySet()),
+				Set.copyOf(stagedCardBackProviders.keySet())));
 		this.widgetTypes.putAll(stagedWidgets);
 		this.timelineFilters.putAll(stagedFilters);
 		this.exporters.putAll(stagedExporters);
@@ -169,23 +202,134 @@ public final class MeltTapeAddonRegistry {
 		this.exporters.put(id, exporter);
 	}
 
+	public synchronized void setDisabledAddons(Collection<String> ids) {
+		this.disabledAddonIds.clear();
+		if (ids != null) {
+			for (String id : ids) {
+				if (id != null && !id.isBlank()) {
+					this.disabledAddonIds.add(id.trim());
+				}
+			}
+		}
+	}
+
+	public synchronized boolean isAddonEnabled(String addonId) {
+		if (addonId == null || addonId.isBlank()) {
+			return false;
+		}
+		return !this.disabledAddonIds.contains(addonId.trim());
+	}
+
+	public synchronized void setAddonEnabled(String addonId, boolean enabled) {
+		if (addonId == null || addonId.isBlank()) {
+			return;
+		}
+		String trimmed = addonId.trim();
+		if (enabled) {
+			this.disabledAddonIds.remove(trimmed);
+		} else {
+			this.disabledAddonIds.add(trimmed);
+		}
+	}
+
+	public synchronized List<AddonSummary> addonSummaries() {
+		List<AddonSummary> list = new ArrayList<>();
+		for (Map.Entry<String, MeltTapeAddon> entry : this.addons.entrySet()) {
+			String id = entry.getKey();
+			MeltTapeAddon addon = entry.getValue();
+			AddonOwnership own = this.ownership.get(id);
+			list.add(new AddonSummary(
+					id,
+					addon.displayName(),
+					isAddonEnabled(id),
+					own != null ? own.widgetIds().size() : 0,
+					own != null ? own.filterIds().size() : 0,
+					own != null ? own.exporterIds().size() : 0,
+					own != null ? own.stickerPackIds().size() : 0,
+					own != null ? own.badgeStyleIds().size() : 0,
+					own != null ? own.cardBackSectionIds().size() : 0));
+		}
+		return Collections.unmodifiableList(list);
+	}
+
+	private boolean isWidgetEnabled(String widgetId) {
+		return isComponentEnabled(widgetId, AddonOwnership::widgetIds);
+	}
+
+	private boolean isFilterEnabled(String filterId) {
+		return isComponentEnabled(filterId, AddonOwnership::filterIds);
+	}
+
+	private boolean isExporterEnabled(String formatId) {
+		return isComponentEnabled(formatId, AddonOwnership::exporterIds);
+	}
+
+	private boolean isStickerPackEnabled(String packId) {
+		return isComponentEnabled(packId, AddonOwnership::stickerPackIds);
+	}
+
+	private boolean isBadgeStyleEnabled(String styleId) {
+		return isComponentEnabled(styleId, AddonOwnership::badgeStyleIds);
+	}
+
+	private boolean isCardBackSectionEnabled(String sectionId) {
+		return isComponentEnabled(sectionId, AddonOwnership::cardBackSectionIds);
+	}
+
+	private boolean isComponentEnabled(
+			String componentId,
+			java.util.function.Function<AddonOwnership, Set<String>> extractor) {
+		if (this.disabledAddonIds.isEmpty()) {
+			return true;
+		}
+		for (String disabledId : this.disabledAddonIds) {
+			AddonOwnership own = this.ownership.get(disabledId);
+			if (own != null && extractor.apply(own).contains(componentId)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	public synchronized Collection<WidgetTypeDescriptor> widgetTypes() {
-		return Collections.unmodifiableList(new java.util.ArrayList<>(this.widgetTypes.values()));
+		List<WidgetTypeDescriptor> result = new ArrayList<>();
+		for (WidgetTypeDescriptor d : this.widgetTypes.values()) {
+			if (isWidgetEnabled(d.typeId())) {
+				result.add(d);
+			}
+		}
+		return Collections.unmodifiableList(result);
 	}
 
 	public synchronized Optional<WidgetTypeDescriptor> findWidgetType(String typeId) {
 		if (typeId == null) {
 			return Optional.empty();
 		}
-		return Optional.ofNullable(this.widgetTypes.get(typeId.trim()));
+		String trimmed = typeId.trim();
+		if (!isWidgetEnabled(trimmed)) {
+			return Optional.empty();
+		}
+		return Optional.ofNullable(this.widgetTypes.get(trimmed));
 	}
 
 	public synchronized Collection<TimelineFilterContributor> timelineFilters() {
-		return Collections.unmodifiableList(new java.util.ArrayList<>(this.timelineFilters.values()));
+		List<TimelineFilterContributor> result = new ArrayList<>();
+		for (TimelineFilterContributor f : this.timelineFilters.values()) {
+			if (isFilterEnabled(f.filterId())) {
+				result.add(f);
+			}
+		}
+		return Collections.unmodifiableList(result);
 	}
 
 	public synchronized Collection<MediaExporter> exporters() {
-		return Collections.unmodifiableList(new java.util.ArrayList<>(this.exporters.values()));
+		List<MediaExporter> result = new ArrayList<>();
+		for (MediaExporter e : this.exporters.values()) {
+			if (isExporterEnabled(e.formatId())) {
+				result.add(e);
+			}
+		}
+		return Collections.unmodifiableList(result);
 	}
 
 	public synchronized Collection<MeltTapeAddon> registeredAddons() {
@@ -193,15 +337,32 @@ public final class MeltTapeAddonRegistry {
 	}
 
 	public synchronized Collection<StickerPackDescriptor> stickerPacks() {
-		return Collections.unmodifiableCollection(this.stickerPacks.values());
+		List<StickerPackDescriptor> result = new ArrayList<>();
+		for (StickerPackDescriptor p : this.stickerPacks.values()) {
+			if (isStickerPackEnabled(p.packId())) {
+				result.add(p);
+			}
+		}
+		return Collections.unmodifiableList(result);
 	}
 
 	public synchronized Collection<ItemBadgeStyle> itemBadgeStyles() {
-		return Collections.unmodifiableList(new java.util.ArrayList<>(this.itemBadgeStyles.values()));
+		List<ItemBadgeStyle> result = new ArrayList<>();
+		for (ItemBadgeStyle s : this.itemBadgeStyles.values()) {
+			if (isBadgeStyleEnabled(s.id())) {
+				result.add(s);
+			}
+		}
+		return Collections.unmodifiableList(result);
 	}
 
 	public synchronized List<CardBackSectionProvider> cardBackProviders() {
-		List<CardBackSectionProvider> list = new java.util.ArrayList<>(this.cardBackProviders.values());
+		List<CardBackSectionProvider> list = new ArrayList<>();
+		for (CardBackSectionProvider p : this.cardBackProviders.values()) {
+			if (isCardBackSectionEnabled(p.sectionId())) {
+				list.add(p);
+			}
+		}
 		list.sort(Comparator.comparingInt(CardBackSectionProvider::order));
 		return Collections.unmodifiableList(list);
 	}
