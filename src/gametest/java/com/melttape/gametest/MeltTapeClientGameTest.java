@@ -146,8 +146,13 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
 			context.waitTicks(2);
 
-			// Open slide-out Bookshelf, capture it open, and select "End Trip" Story Book from its wooden shelf
-			context.runOnClient(mc -> ((MeltTapeScreen) mc.gui.screen()).bookshelfDrawer().setPinned(true));
+			// Shelve the active book so the desk is empty and all books appear on the Bookshelf,
+			// then take "End Trip" off the Bookshelf onto the desk
+			context.runOnClient(mc -> {
+				MeltTapeScreen s = (MeltTapeScreen) mc.gui.screen();
+				s.setBookShelved(true);
+				s.bookshelfDrawer().setPinned(true);
+			});
 			context.waitTicks(8);
 			captureClean(context, input, guiScale, "19-melttape-bookshelf-open");
 			Rect endStorySpine = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())

@@ -53,6 +53,23 @@ final class BookshelfLayoutCalculatorTest {
 	}
 
 	@Test
+	void autoFitsManyBooksInsideViewportWithoutOverflowOrScrollbar() {
+		java.util.List<BookItem> many = new java.util.ArrayList<>();
+		for (int i = 0; i < 24; i++) {
+			many.add(new BookItem("story_" + i, "Book " + i, 2 + (i % 15)));
+		}
+		int topY = 40;
+		int vpH = 210;
+		ShelfLayout layout = BookshelfLayoutCalculator.layoutBooksToFit(many, 10, topY, 150, vpH);
+		assertEquals(24, layout.slots().size());
+		assertTrue(layout.contentHeight() <= vpH, "Shelf rows must fit inside viewport without scrolling");
+		for (BookSpineSlot slot : layout.slots()) {
+			assertTrue(slot.rect().y() >= topY, "Book top must stay inside viewport");
+			assertTrue(slot.rect().bottom() <= topY + vpH, "Book bottom must stay inside viewport");
+		}
+	}
+
+	@Test
 	void filtersStoriesByTitleCaseInsensitively() {
 		StoryCollection end = new StoryCollection("story_end", "End Trip", "", 0xFF8B5CF6, 100L, List.of());
 		StoryCollection home = new StoryCollection("story_home", "Home Base", "", 0xFF38BDF8, 200L, List.of());

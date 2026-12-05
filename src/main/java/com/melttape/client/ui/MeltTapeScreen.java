@@ -64,6 +64,7 @@ public final class MeltTapeScreen extends Screen {
 
 	private int bookOffsetX = 0;
 	private int bookOffsetY = 0;
+	private boolean bookShelved = false;
 	private float bookScaleW = MeltTapeConfig.DEFAULT_BOOK_SCALE;
 	private float bookScaleH = MeltTapeConfig.DEFAULT_BOOK_SCALE;
 	private boolean draggingBook = false;
@@ -164,6 +165,21 @@ public final class MeltTapeScreen extends Screen {
 		return this.bookScaleH;
 	}
 
+	public boolean isBookShelved() {
+		return this.bookShelved;
+	}
+
+	public void setBookShelved(boolean shelved) {
+		this.bookShelved = shelved;
+	}
+
+	private String activeDeskStoryId() {
+		if (this.bookShelved || this.controller.viewMode() != AlbumSessionController.ViewMode.STORY_BOOK) {
+			return "";
+		}
+		return this.controller.activeStoryBookId();
+	}
+
 	@Override
 	protected void init() {
 		super.init();
@@ -183,6 +199,11 @@ public final class MeltTapeScreen extends Screen {
 			} else {
 				this.momentPreviewWindow.open();
 			}
+		});
+		this.bookshelfDrawer.setOnBookOpened(() -> {
+			this.bookShelved = false;
+			this.bookOffsetX = 0;
+			this.bookOffsetY = 0;
 		});
 		this.layout = BookLayoutCalculator.calculate(
 				this.width, this.height, this.bookOffsetX, this.bookOffsetY, this.bookScaleW, this.bookScaleH);
@@ -212,7 +233,7 @@ public final class MeltTapeScreen extends Screen {
 		if (this.controller.isSettingsOpen()) {
 			this.settingsPanel.render(graphics, this.font, this.layout, this.controller,
 					this.flipAnimator, mouseX, mouseY);
-		} else {
+		} else if (!this.bookShelved) {
 			boolean allowTooltips = !this.contextMenu.isOpen()
 					&& !this.inlineEditor.isActive()
 					&& !this.confirmDialog.isOpen()
@@ -231,13 +252,14 @@ public final class MeltTapeScreen extends Screen {
 		// Drag-to-paste ghost preview when dragging a Moment card onto a Story Book
 		if (this.timelinePanel.isActivelyDragging()
 				&& !this.controller.isSettingsOpen()
+				&& !this.bookShelved
 				&& this.controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK) {
 			renderTimelineDragGhost(graphics, mouseX, mouseY);
 		}
 
-		// Left-edge slide-out multi-tier Bookshelf drawer
+		// Left-edge slide-out multi-tier Bookshelf drawer (shows only books physically on the shelf)
 		this.bookshelfDrawer.render(graphics, this.font, this.width, this.height,
-				this.controller, this.draggingBook, this.contextMenu.isOpen(), mouseX, mouseY);
+				this.controller, activeDeskStoryId(), this.draggingBook, this.contextMenu.isOpen(), mouseX, mouseY);
 
 		// Detached, draggable Moment preview modal floating above book, shelf & timeline
 		this.momentPreviewWindow.render(graphics, this.font, this.width, this.height,
@@ -312,12 +334,29 @@ public final class MeltTapeScreen extends Screen {
 
 		boolean settingsOpen = this.controller.isSettingsOpen();
 		boolean hoverSet = this.headerSettingsRect.contains(mouseX, mouseY);
-		graphics.text(this.font, "⚙", this.headerSettingsRect.x() + 2, y + 2,
-				settingsOpen ? SlateTheme.ACCENT_CYAN : (hoverSet ? 0xFFFFFFFF : 0xCCCBD5E1), true);
+		drawGearIcon(graphics, this.headerSettingsRect.x() + 1, y + 1,
+				settingsOpen ? SlateTheme.ACCENT_CYAN : (hoverSet ? 0xFFFFFFFF : 0xCCCBD5E1));
 
 		boolean hoverClose = this.headerCloseRect.contains(mouseX, mouseY);
 		graphics.text(this.font, "✕", this.headerCloseRect.x() + 2, y + 2,
 				hoverClose ? SlateTheme.DANGER : 0xCCCBD5E1, true);
+	}
+
+	private static void drawGearIcon(GuiGraphicsExtractor graphics, int x, int y, int color) {
+		// Crisp 9x9 pixel-art gear icon with 8 symmetric teeth and hollow center
+		graphics.fill(x + 4, y, x + 5, y + 2, color);         // top tooth
+		graphics.fill(x + 4, y + 7, x + 5, y + 9, color);     // bottom tooth
+		graphics.fill(x, y + 4, x + 2, y + 5, color);         // left tooth
+		graphics.fill(x + 7, y + 4, x + 9, y + 5, color);     // right tooth
+		graphics.fill(x + 1, y + 1, x + 3, y + 3, color);     // top-left tooth
+		graphics.fill(x + 6, y + 1, x + 8, y + 3, color);     // top-right tooth
+		graphics.fill(x + 1, y + 6, x + 3, y + 8, color);     // bottom-left tooth
+		graphics.fill(x + 6, y + 6, x + 8, y + 8, color);     // bottom-right tooth
+		// Inner ring around hollow 3x3 center
+		graphics.fill(x + 2, y + 2, x + 7, y + 3, color);
+		graphics.fill(x + 2, y + 6, x + 7, y + 7, color);
+		graphics.fill(x + 2, y + 3, x + 3, y + 6, color);
+		graphics.fill(x + 6, y + 3, x + 7, y + 6, color);
 	}
 
 	@Override
@@ -385,7 +424,7 @@ public final class MeltTapeScreen extends Screen {
 					this.contextMenu, this.advancementFilter, this.font, this.width, this.height)) {
 				return true;
 			}
-		} else {
+		} else if (!this.bookShelved) {
 			if (this.bookPanel.mouseClicked(mx, my, button, doubleClick, this, this.layout, this.controller,
 					this.clipPlayer, this.musicPlayer, this.flipAnimator, this.inlineEditor,
 					this.contextMenu, this.confirmDialog, this.font, this.width, this.height)) {
@@ -394,7 +433,7 @@ public final class MeltTapeScreen extends Screen {
 		}
 
 		// Drag bottom-left or bottom-right book cover corners to resize the book (double-click resets to 100%)
-		if (button == InputConstants.MOUSE_BUTTON_LEFT && !this.controller.isSettingsOpen()) {
+		if (button == InputConstants.MOUSE_BUTTON_LEFT && !this.controller.isSettingsOpen() && !this.bookShelved) {
 			BookResizeCorner corner = BookLayoutCalculator.hitResizeCorner(this.layout, mx, my);
 			if (corner != BookResizeCorner.NONE) {
 				if (doubleClick) {
@@ -423,6 +462,8 @@ public final class MeltTapeScreen extends Screen {
 
 		// Grab outer book cover or spine to move the physical book across the desk (double-click resets to center)
 		if (button == InputConstants.MOUSE_BUTTON_LEFT
+				&& !this.controller.isSettingsOpen()
+				&& !this.bookShelved
 				&& BookLayoutCalculator.isBookDragHandle(this.layout, mx, my)) {
 			if (doubleClick) {
 				this.bookOffsetX = 0;
@@ -479,7 +520,7 @@ public final class MeltTapeScreen extends Screen {
 		if (this.timelinePanel.mouseDragged(event.x(), event.y())) {
 			return true;
 		}
-		if (!this.controller.isSettingsOpen() && this.layout != null
+		if (!this.controller.isSettingsOpen() && !this.bookShelved && this.layout != null
 				&& this.bookPanel.mouseDragged(event.x(), event.y(), this.layout, this.controller)) {
 			return true;
 		}
@@ -505,6 +546,8 @@ public final class MeltTapeScreen extends Screen {
 		if (this.draggingBook) {
 			this.draggingBook = false;
 			if (this.bookshelfDrawer.isDropZone(event.x(), event.y())) {
+				this.controller.saveActiveBook();
+				this.bookShelved = true;
 				this.bookOffsetX = 0;
 				this.bookOffsetY = 0;
 				this.layout = BookLayoutCalculator.calculate(
@@ -517,6 +560,7 @@ public final class MeltTapeScreen extends Screen {
 			String dragId = this.timelinePanel.draggingEntryId();
 			this.timelinePanel.clearDrag();
 			if (!this.controller.isSettingsOpen()
+					&& !this.bookShelved
 					&& this.controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK
 					&& this.layout != null) {
 				double mx = event.x();
@@ -556,10 +600,7 @@ public final class MeltTapeScreen extends Screen {
 		if (this.confirmDialog.isOpen()) {
 			return true;
 		}
-		if (this.bookshelfDrawer.mouseScrolled(mouseX, mouseY, verticalAmount)) {
-			return true;
-		}
-		if (!this.controller.isSettingsOpen() && this.bookPanel.mouseScrolled(mouseX, mouseY, verticalAmount)) {
+		if (!this.controller.isSettingsOpen() && !this.bookShelved && this.bookPanel.mouseScrolled(mouseX, mouseY, verticalAmount)) {
 			return true;
 		}
 		if (this.timelinePanel.mouseScrolled(mouseX, mouseY, verticalAmount, this.controller)) {
@@ -635,7 +676,7 @@ public final class MeltTapeScreen extends Screen {
 		if (this.timelinePanel.handleKeyPressed(key, this.controller, this)) {
 			return true;
 		}
-		if (!this.controller.isSettingsOpen()) {
+		if (!this.controller.isSettingsOpen() && !this.bookShelved) {
 			if (key == InputConstants.KEY_LEFT) {
 				int before = this.controller.spreadIndex();
 				this.controller.prevSpread();
@@ -707,6 +748,7 @@ public final class MeltTapeScreen extends Screen {
 							this.controller.library(), bundle);
 					this.controller.refreshFromLibrary();
 					this.controller.openStoryBook(res.importedStory().id);
+					this.bookShelved = false;
 					JournalSounds.playPlaceWidget();
 					Minecraft mc = Minecraft.getInstance();
 					if (mc != null && mc.player != null) {

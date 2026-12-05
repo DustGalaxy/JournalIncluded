@@ -49,8 +49,7 @@ public final class BookshelfDrawer {
 	private boolean pinned = false;
 	private boolean searchFocused = false;
 	private String searchQuery = "";
-	private int scrollY = 0;
-	private int maxScrollY = 0;
+	private Runnable onBookOpened;
 
 	private Rect drawerRect = new Rect(0, 0, 0, 0);
 	private Rect peekHandleRect = new Rect(0, 0, 0, 0);
@@ -78,6 +77,10 @@ public final class BookshelfDrawer {
 
 	public void setPinned(boolean pinned) {
 		this.pinned = pinned;
+	}
+
+	public void setOnBookOpened(Runnable callback) {
+		this.onBookOpened = callback;
 	}
 
 	public void close(Screen owner) {
@@ -130,6 +133,7 @@ public final class BookshelfDrawer {
 			int screenW,
 			int screenH,
 			AlbumSessionController controller,
+			String openDeskStoryId,
 			boolean draggingBook,
 			boolean contextMenuOpen,
 			int mouseX,
@@ -179,11 +183,20 @@ public final class BookshelfDrawer {
 		graphics.outline(drawerX, drawerTop, drawerW, drawerH,
 				dragTrigger ? SlateTheme.ACCENT_CYAN : woodBevel);
 
+		// Books physically on the shelf (exclude the book currently open on the desk)
+		String deskId = openDeskStoryId == null ? "" : openDeskStoryId;
+		List<StoryCollection> shelvedStories = new ArrayList<>();
+		for (StoryCollection story : controller.stories()) {
+			if (story != null && !Objects.equals(story.id, deskId)) {
+				shelvedStories.add(story);
+			}
+		}
+
 		// Right-edge peek handle strip (always visible even when tucked)
 		int handleX = drawerX + drawerW - PEEK_WIDTH;
 		graphics.fill(handleX, drawerTop + 1, drawerX + drawerW - 1, drawerBottom - 1, 0xFF472C1C);
 		graphics.fill(handleX, drawerTop + 1, handleX + 1, drawerBottom - 1, 0xFF28170E);
-		renderPeekEdgeHints(graphics, font, handleX, drawerTop, PEEK_WIDTH, drawerH, controller, eased);
+		renderPeekEdgeHints(graphics, font, handleX, drawerTop, PEEK_WIDTH, drawerH, controller, shelvedStories, eased);
 
 		int bodyX = drawerX + 3;
 		int bodyW = Math.max(40, drawerW - PEEK_WIDTH - 5);
@@ -237,7 +250,7 @@ public final class BookshelfDrawer {
 		graphics.fill(bodyX, vpY, bodyX + bodyW, vpY + vpH, woodRecess);
 		graphics.outline(bodyX, vpY, bodyW, vpH, 0xFF120B07);
 
-		List<StoryCollection> filtered = BookshelfLayoutCalculator.filterStories(controller.stories(), this.searchQuery);
+		List<StoryCollection> filtered = BookshelfLayoutCalculator.filterStories(shelvedStories, this.searchQuery);
 		Map<String, StoryCollection> storyById = new HashMap<>();
 		List<BookItem> items = new ArrayList<>(filtered.size());
 		for (StoryCollection story : filtered) {
@@ -245,28 +258,17 @@ public final class BookshelfDrawer {
 			items.add(new BookItem(story.id, story.title, controller.storyPageCount(story.id)));
 		}
 
-		ShelfLayout shelfLayout = BookshelfLayoutCalculator.layoutBooks(items, bodyX, vpY + 2, bodyW);
-		int minRowsToFill = Math.max(shelfLayout.totalRows(), (vpH / BookshelfLayoutCalculator.SHELF_ROW_HEIGHT) + 1);
-		int totalContentH = Math.max(shelfLayout.contentHeight(), minRowsToFill * BookshelfLayoutCalculator.SHELF_ROW_HEIGHT);
-		this.maxScrollY = Math.max(0, totalContentH - vpH);
-		this.scrollY = Math.max(0, Math.min(this.scrollY, this.maxScrollY));
-
-		String activeStoryId = controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK
-				? controller.activeStoryBookId()
-				: "";
+		ShelfLayout shelfLayout = BookshelfLayoutCalculator.layoutBooksToFit(items, bodyX, vpY + 2, bodyW, vpH - 4);
 
 		StoryCollection hoveredStory = null;
 		int hoveredPages = 0;
 
 		graphics.enableScissor(bodyX + 1, vpY + 1, bodyX + bodyW - 1, vpY + vpH - 1);
 		try {
-			// Draw recessed shelf rows and wooden planks
-			for (int row = 0; row < minRowsToFill; row++) {
-				int rowTop = vpY + 2 + row * BookshelfLayoutCalculator.SHELF_ROW_HEIGHT - this.scrollY;
-				int plankY = rowTop + BookshelfLayoutCalculator.SHELF_BOOK_BASELINE_OFFSET;
-				if (plankY + BookshelfLayoutCalculator.SHELF_PLANK_HEIGHT < vpY || rowTop > vpY + vpH) {
-					continue;
-				}
+			// Draw recessed shelf rows and wooden planks (exact fit, no scrollbar)
+			for (int row = 0; row < shelfLayout.totalRows(); row++) {
+				int rowTop = vpY + 2 + row * shelfLayout.rowHeight();
+				int plankY = rowTop + shelfLayout.plankOffsetY();
 				// Subtle alcove back wall depth gradient
 				graphics.fillGradient(bodyX + 1, rowTop, bodyX + bodyW - 1, plankY, 0xFF190F09, 0xFF281910);
 				// Wooden shelf plank (top bevel + body + drop shadow below)
@@ -278,19 +280,13 @@ public final class BookshelfDrawer {
 						plankY + BookshelfLayoutCalculator.SHELF_PLANK_HEIGHT + 3, 0x55000000);
 			}
 
-			// Draw each book spine standing on its wooden shelf
+			// Draw each shelved book spine standing on its wooden shelf
 			for (BookSpineSlot slot : shelfLayout.slots()) {
 				StoryCollection story = storyById.get(slot.storyId());
 				if (story == null) {
 					continue;
 				}
-				Rect base = slot.rect();
-				int sy = base.y() - this.scrollY;
-				if (sy + base.height() < vpY || sy > vpY + vpH) {
-					continue;
-				}
-				Rect screenRect = new Rect(base.x(), sy, base.width(), base.height());
-				boolean isActive = Objects.equals(story.id, activeStoryId);
+				Rect screenRect = slot.rect();
 				boolean isHovered = this.shelfViewportRect.contains(mouseX, mouseY) && screenRect.contains(mouseX, mouseY);
 				if (isHovered) {
 					hoveredStory = story;
@@ -300,10 +296,10 @@ public final class BookshelfDrawer {
 
 				BookCoverStyle cover = controller.coverStyleForStory(story);
 				PaperStyle paper = controller.paperStyleForStory(story);
-				drawBookSpine(graphics, font, screenRect, story, cover, paper, slot.tier(), isActive, isHovered);
+				drawBookSpine(graphics, font, screenRect, story, cover, paper, slot.tier(), false, isHovered);
 			}
 
-			if (filtered.isEmpty()) {
+			if (filtered.isEmpty() && !this.searchQuery.isEmpty()) {
 				String empty = SlateTheme.ellipsize(font,
 						Component.translatable("melt_tape.bookshelf.empty").getString(), bodyW - 12);
 				SlateTheme.drawCenteredText(graphics, font, empty, bodyX + bodyW / 2, vpY + 26, 0xAA94A3B8);
@@ -325,15 +321,7 @@ public final class BookshelfDrawer {
 			graphics.disableScissor();
 		}
 
-		// Slim scrollbar if content overflows
-		if (this.maxScrollY > 0) {
-			int sbX = bodyX + bodyW - 3;
-			int thumbH = Math.max(14, (int) Math.round((double) vpH * vpH / totalContentH));
-			int thumbY = vpY + 2 + (int) Math.round((double) this.scrollY / this.maxScrollY * (vpH - thumbH - 4));
-			graphics.fill(sbX, thumbY, sbX + 2, thumbY + thumbH, 0xAA94A3B8);
-		}
-
-		// Footer strip: hovered book info or shelf title + count
+		// Footer strip: hovered book info or shelf title + shelved count
 		int footY = drawerBottom - FOOTER_HEIGHT;
 		graphics.fill(bodyX, footY, bodyX + bodyW, drawerBottom - 2, 0xFF2B1A10);
 		if (hoveredStory != null) {
@@ -344,7 +332,7 @@ public final class BookshelfDrawer {
 			graphics.text(font, pages, bodyX + bodyW - pagesW, footY + 4, 0xFFCBD5E1, false);
 		} else {
 			String footer = Component.translatable("melt_tape.bookshelf.title").getString()
-					+ " (" + controller.stories().size() + ")";
+					+ " (" + shelvedStories.size() + ")";
 			graphics.text(font, SlateTheme.ellipsize(font, footer, bodyW - 6),
 					bodyX + 3, footY + 4, 0xFFCDB89D, false);
 		}
@@ -358,17 +346,17 @@ public final class BookshelfDrawer {
 			int w,
 			int h,
 			AlbumSessionController controller,
+			List<StoryCollection> shelvedStories,
 			float eased) {
 		// Chevron arrow indicating slide direction
 		String arrow = eased > 0.5f ? "‹" : "›";
 		graphics.text(font, arrow, x + (w - font.width(arrow)) / 2, y + 7, 0xFFE2C08D, false);
 
-		// Miniature stacked book-spine color pips along the tucked edge
-		List<StoryCollection> stories = controller.stories();
-		int maxPips = Math.min(stories.size(), Math.max(1, (h - 46) / 14));
+		// Miniature stacked book-spine color pips for books currently on the shelf
+		int maxPips = Math.min(shelvedStories.size(), Math.max(1, (h - 46) / 14));
 		int py = y + 24;
 		for (int i = 0; i < maxPips; i++) {
-			StoryCollection st = stories.get(i);
+			StoryCollection st = shelvedStories.get(i);
 			BookCoverStyle cover = controller.coverStyleForStory(st);
 			graphics.fill(x + 3, py, x + w - 3, py + 10, cover.coverBg());
 			graphics.fill(x + 3, py + 2, x + w - 3, py + 3, cover.trimColor());
@@ -376,8 +364,8 @@ public final class BookshelfDrawer {
 			py += 13;
 		}
 
-		// Compact count at bottom of edge strip
-		String countStr = String.valueOf(stories.size());
+		// Compact shelved count at bottom of edge strip
+		String countStr = String.valueOf(shelvedStories.size());
 		graphics.text(font, countStr, x + (w - font.width(countStr)) / 2, y + h - 13, 0xFFCDB89D, false);
 	}
 
@@ -494,7 +482,6 @@ public final class BookshelfDrawer {
 		if (button == InputConstants.MOUSE_BUTTON_LEFT) {
 			if (this.searchClearRect.contains(mx, my)) {
 				this.searchQuery = "";
-				this.scrollY = 0;
 				JournalSounds.playClick();
 				return true;
 			}
@@ -513,6 +500,9 @@ public final class BookshelfDrawer {
 			for (SpineHit hit : this.spineHits) {
 				if (hit.screenRect().contains(mx, my)) {
 					controller.openStoryBook(hit.story().id);
+					if (this.onBookOpened != null) {
+						this.onBookOpened.run();
+					}
 					if (flipAnimator != null) {
 						flipAnimator.trigger(1);
 					}
@@ -578,6 +568,9 @@ public final class BookshelfDrawer {
 				if (!name.isBlank()) {
 					StoryCollection created = controller.createStory(name);
 					controller.openStoryBook(created.id);
+					if (this.onBookOpened != null) {
+						this.onBookOpened.run();
+					}
 					if (flipAnimator != null) {
 						flipAnimator.trigger(1);
 					}
@@ -587,23 +580,10 @@ public final class BookshelfDrawer {
 		} else {
 			StoryCollection created = controller.createStory(def);
 			controller.openStoryBook(created.id);
+			if (this.onBookOpened != null) {
+				this.onBookOpened.run();
+			}
 		}
-	}
-
-	public boolean mouseScrolled(double mx, double my, double verticalDelta) {
-		if (!isExpanded() || !this.drawerRect.contains(mx, my)) {
-			return false;
-		}
-		if (this.maxScrollY <= 0) {
-			return true;
-		}
-		int step = 22;
-		if (verticalDelta < 0) {
-			this.scrollY = Math.min(this.maxScrollY, this.scrollY + step);
-		} else if (verticalDelta > 0) {
-			this.scrollY = Math.max(0, this.scrollY - step);
-		}
-		return true;
 	}
 
 	public boolean handleKeyPressed(int keyCode, Screen owner) {
@@ -613,7 +593,6 @@ public final class BookshelfDrawer {
 		if (keyCode == InputConstants.KEY_BACKSPACE) {
 			if (!this.searchQuery.isEmpty()) {
 				this.searchQuery = this.searchQuery.substring(0, this.searchQuery.length() - 1);
-				this.scrollY = 0;
 			}
 			return true;
 		}
@@ -630,7 +609,6 @@ public final class BookshelfDrawer {
 		}
 		if (this.searchQuery.length() < 40) {
 			this.searchQuery += ch;
-			this.scrollY = 0;
 		}
 		return true;
 	}
