@@ -4,7 +4,7 @@ import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.core.scrapbook.BookCoverStyle;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.scrapbook.ColorMath;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat.GuiDraw;
 
 /**
  * Multi-tone 11x11 pixel-art toolbar icons and ink-swatch toggle buttons for the scrapbook edges.
@@ -26,7 +26,7 @@ public final class BookToolbarIcons {
 	}
 
 	public static void drawIcon(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Icon icon,
 			int x,
 			int y,
@@ -54,7 +54,7 @@ public final class BookToolbarIcons {
 	}
 
 	public static void drawIcon(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Icon icon,
 			int x,
 			int y,
@@ -67,7 +67,7 @@ public final class BookToolbarIcons {
 	}
 
 	public static void drawColorSwatchButton(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Rect rect,
 			int activeColor,
 			boolean open,

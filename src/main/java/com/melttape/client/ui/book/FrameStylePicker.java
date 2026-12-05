@@ -11,7 +11,9 @@ import com.melttape.core.storage.CustomAssetCatalog;
 import com.melttape.core.storage.CustomAssetCatalog.CustomAsset;
 import com.melttape.core.storage.EmbeddedAssetPool;
 import com.melttape.core.storage.SamplePackGenerator;
-import com.mojang.blaze3d.Blaze3D;
+import com.melttape.client.compat.McCompat;
+import com.melttape.client.compat.McCompat.GuiDraw;
+import com.melttape.client.compat.McCompat.TexId;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -22,10 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 
 /**
  * Visual Frame Picker popup for photo & clip widgets displaying live miniature previews of all
@@ -112,7 +111,7 @@ public final class FrameStylePicker {
 	}
 
 	public void render(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			AlbumSessionController controller,
 			DraftCLayout layout,
@@ -204,7 +203,7 @@ public final class FrameStylePicker {
 	}
 
 	private static void renderMiniatureFramePreview(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Rect box,
 			FrameChoice choice,
 			PaperStyle paper,
@@ -250,10 +249,9 @@ public final class FrameStylePicker {
 		} else if ("gilded_gold".equals(frame)) {
 			graphics.fill(box.x() + 1, box.y() + 1, box.right() - 1, box.y() + 2, 0xFFFDE68A);
 		} else if (choice.customFile() != null && player != null) {
-			Identifier tex = player.customAssetTextureId(choice.customFile());
+			TexId tex = player.customAssetTextureId(choice.customFile());
 			if (tex != null) {
-				graphics.blit(RenderPipelines.GUI_TEXTURED, tex,
-						box.x(), box.y(), 0.0f, 0.0f, box.width(), box.height(), box.width(), box.height());
+				graphics.blit(tex, box.x(), box.y(), box.width(), box.height());
 			}
 		}
 	}
@@ -282,7 +280,7 @@ public final class FrameStylePicker {
 				JournalSounds.playPlaceWidget();
 				Minecraft mc = Minecraft.getInstance();
 				if (mc != null && mc.player != null) {
-					mc.player.sendOverlayMessage(Component.translatable(
+					McCompat.sendOverlayMessage(mc.player, Component.translatable(
 							"melt_tape.toast.sample_created", res.createdCount()));
 				}
 			} catch (IOException ignored) {
@@ -294,7 +292,7 @@ public final class FrameStylePicker {
 			try {
 				Path dir = controller.library().framesDir();
 				Files.createDirectories(dir);
-				Blaze3D.openPath(dir);
+				McCompat.openPath(dir);
 			} catch (IOException ignored) {
 				// Best-effort folder open
 			}
@@ -339,7 +337,7 @@ public final class FrameStylePicker {
 	}
 
 	private static void drawFooterBtn(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect rect,
 			Component label,

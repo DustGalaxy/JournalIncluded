@@ -22,11 +22,11 @@ import java.util.List;
 import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat;
+import com.melttape.client.compat.McCompat.GuiDraw;
+import com.melttape.client.compat.McCompat.TexId;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 
 /**
  * Windowless bottom horizontal dot-timeline with Instance/World/Kind filters,
@@ -137,15 +137,12 @@ public final class TimelineRailPanel {
 	private void setSearchFocused(Screen owner, boolean focused) {
 		if (this.searchFocused != focused) {
 			this.searchFocused = focused;
-			Minecraft mc = Minecraft.getInstance();
-			if (mc != null && owner != null) {
-				mc.onTextInputFocusChange(owner, focused);
-			}
+			McCompat.setTextInputFocus(owner, focused);
 		}
 	}
 
 	public void render(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect rail,
 			AlbumSessionController controller,
@@ -378,7 +375,7 @@ public final class TimelineRailPanel {
 	}
 
 	private static Rect drawFilterChip(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			int x,
 			int y,
@@ -401,7 +398,7 @@ public final class TimelineRailPanel {
 	}
 
 	private void renderFocusFan(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			List<ScrapbookEntryMetadata> entries,
 			int focusIdx,
@@ -468,7 +465,7 @@ public final class TimelineRailPanel {
 	}
 
 	private static void drawFanCard(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect rect,
 			ScrapbookEntryMetadata entry,
@@ -481,8 +478,8 @@ public final class TimelineRailPanel {
 		if (rotated) {
 			float cx = rect.x() + rect.width() / 2.0f;
 			float cy = rect.y() + rect.height() / 2.0f;
-			graphics.pose().pushMatrix();
-			graphics.pose().rotateAbout((float) Math.toRadians(tiltDeg), cx, cy);
+			graphics.pushPose();
+			graphics.rotateAbout((float) Math.toRadians(tiltDeg), cx, cy);
 		}
 		try {
 			graphics.fill(rect.x() + 2, rect.y() + 2, rect.right() + 2, rect.bottom() + 2, 0x44000000);
@@ -495,9 +492,9 @@ public final class TimelineRailPanel {
 			int imgW = rect.width() - pad * 2;
 			int imgH = focused ? rect.height() - 14 : rect.height() - pad * 2;
 
-			Identifier thumbId = player != null ? player.thumbTextureIdFor(controller.library(), entry) : null;
+			TexId thumbId = player != null ? player.thumbTextureIdFor(controller.library(), entry) : null;
 			if (thumbId != null) {
-				graphics.blit(RenderPipelines.GUI_TEXTURED, thumbId, imgX, imgY, 0.0f, 0.0f, imgW, imgH, imgW, imgH);
+				graphics.blit(thumbId, imgX, imgY, imgW, imgH);
 			} else {
 				int phColor = entry.kind == EntryKind.CLIP ? 0xFF164E63 : 0xFF1E3A2F;
 				graphics.fill(imgX, imgY, imgX + imgW, imgY + imgH, phColor);
@@ -522,7 +519,7 @@ public final class TimelineRailPanel {
 			}
 		} finally {
 			if (rotated) {
-				graphics.pose().popMatrix();
+				graphics.popPose();
 			}
 		}
 	}

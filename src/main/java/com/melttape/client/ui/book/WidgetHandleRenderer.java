@@ -3,7 +3,7 @@ package com.melttape.client.ui.book;
 import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat.GuiDraw;
 
 /**
  * Direct-manipulation bounding box, 4 corner resize handles, and top stem rotation handle
@@ -72,7 +72,7 @@ public final class WidgetHandleRenderer {
 	}
 
 	public static void renderSelectionHandles(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect box,
 			float rotationDeg,
@@ -82,9 +82,9 @@ public final class WidgetHandleRenderer {
 		double rad = Math.toRadians(rotationDeg);
 		boolean rotated = Math.abs(rotationDeg) > 0.01f;
 
-		graphics.pose().pushMatrix();
+		graphics.pushPose();
 		if (rotated) {
-			graphics.pose().rotateAbout((float) rad, cx, cy);
+			graphics.rotateAbout((float) rad, cx, cy);
 		}
 
 		// Selection outline
@@ -103,7 +103,7 @@ public final class WidgetHandleRenderer {
 		drawCornerHandle(graphics, box.x(), box.bottom());
 		drawCornerHandle(graphics, box.right(), box.bottom());
 
-		graphics.pose().popMatrix();
+		graphics.popPose();
 
 		if (showAngleBadge) {
 			double stemDist = box.height() / 2.0 + ROTATE_STEM_LEN;
@@ -117,7 +117,7 @@ public final class WidgetHandleRenderer {
 		}
 	}
 
-	private static void drawCornerHandle(GuiGraphicsExtractor graphics, int cx, int cy) {
+	private static void drawCornerHandle(GuiDraw graphics, int cx, int cy) {
 		graphics.fill(cx - 2, cy - 2, cx + 3, cy + 3, 0xFFFFFFFF);
 		graphics.outline(cx - 2, cy - 2, 5, 5, SlateTheme.ACCENT_CYAN);
 	}

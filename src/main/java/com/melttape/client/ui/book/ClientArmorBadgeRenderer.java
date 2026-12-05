@@ -1,5 +1,6 @@
 package com.melttape.client.ui.book;
 
+import com.melttape.client.compat.McCompat.GuiDraw;
 import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.scrapbook.PaperStyle;
@@ -8,19 +9,22 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+//? if >=1.21.11 {
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemDisplayContext;
-import net.minecraft.world.item.ItemStack;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
+//? } else {
+/*import net.minecraft.client.gui.screens.inventory.InventoryScreen;*/
+//? }
 
 /**
  * Captures the player's worn armor, trims, and held items at capture time and renders
@@ -76,7 +80,7 @@ public final class ClientArmorBadgeRenderer {
 	 * hovered or pinned, renders the floating 3D figure wearing the moment's armor snapshot.
 	 */
 	public void renderCornerBadgeAndPopover(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect leftPage,
 			ScrapbookEntryMetadata entry,
@@ -125,7 +129,7 @@ public final class ClientArmorBadgeRenderer {
 	}
 
 	private static void render3dPopover(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Minecraft mc,
 			int px,
@@ -144,19 +148,32 @@ public final class ClientArmorBadgeRenderer {
 
 		AbstractClientPlayer player = mc.player;
 		if (player != null) {
+			float angleDeg = (float) ((System.currentTimeMillis() / 22.0) % 360.0);
+			Quaternionf rotation = new Quaternionf()
+					.rotateZ((float) Math.PI)
+					.rotateX((float) Math.toRadians(-6.0))
+					.rotateY((float) Math.toRadians(angleDeg));
+			//? if >=1.21.11 {
 			AvatarRenderState avatar = extractNeutralPlayerState(mc, player);
 			if (avatar != null) {
 				applySnapshotOrLiveEquipment(mc, avatar, snapshot);
-				float angleDeg = (float) ((System.currentTimeMillis() / 22.0) % 360.0);
-				Quaternionf rotation = new Quaternionf()
-						.rotateZ((float) Math.PI)
-						.rotateX((float) Math.toRadians(-6.0))
-						.rotateY((float) Math.toRadians(angleDeg));
 				float halfHeight = avatar.boundingBoxHeight / 2.0f + 0.0625f;
 				Vector3f translation = new Vector3f(0.0f, halfHeight, 0.0f);
-				graphics.entity(avatar, 28.0f, translation, rotation, null,
+				//? if >=26.1 {
+				graphics.raw().entity(avatar, 28.0f, translation, rotation, null,
 						px + 6, clampedY + 16, px + pw - 6, clampedY + ph - 16);
+				//? } else {
+				/*graphics.raw().submitEntityRenderState(avatar, 28.0f, translation, rotation, null,
+						px + 6, clampedY + 16, px + pw - 6, clampedY + ph - 16);*/
+				//? }
 			}
+			//? } else {
+			/*float centerX = px + pw / 2.0f;
+			float centerY = clampedY + ph - 22.0f;
+			Vector3f translation = new Vector3f(0.0f, player.getBbHeight() / 2.0f + 0.0625f, 0.0f);
+			InventoryScreen.renderEntityInInventory(
+					graphics.raw(), centerX, centerY, 28.0f, translation, rotation, null, player);*/
+			//? }
 		}
 
 		SlateTheme.drawCenteredText(graphics, font,
@@ -164,6 +181,7 @@ public final class ClientArmorBadgeRenderer {
 				px + pw / 2, clampedY + ph - 12, SlateTheme.TEXT_PRIMARY);
 	}
 
+	//? if >=1.21.11 {
 	private static void applySnapshotOrLiveEquipment(
 			Minecraft mc,
 			AvatarRenderState avatar,
@@ -239,4 +257,5 @@ public final class ClientArmorBadgeRenderer {
 		avatar.scale = 1.0f;
 		return avatar;
 	}
+	//? }
 }

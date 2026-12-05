@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(GameRenderer.class)
 public final class GameRendererCaptureMixin {
+	//? if >=26.1 {
 	@Inject(
 			method = "render()V",
 			at = @At(
@@ -32,4 +33,40 @@ public final class GameRendererCaptureMixin {
 	private void melttape$afterGuiRender(CallbackInfo ci) {
 		ClientCaptureController.onRenderPhase(CaptureHudMode.POST_HUD);
 	}
+	//? } else if >=1.21.6 {
+	/*@Inject(
+			method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
+			at = @At(
+					value = "INVOKE",
+					target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel(Lnet/minecraft/client/DeltaTracker;)V",
+					shift = At.Shift.AFTER))
+	private void melttape$afterRenderLevel(CallbackInfo ci) {
+		ClientCaptureController.onRenderPhase(CaptureHudMode.PRE_HUD);
+	}
+
+	@Inject(
+			method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
+			at = @At(
+					value = "INVOKE",
+					target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V",
+					shift = At.Shift.AFTER))
+	private void melttape$afterGuiRender(CallbackInfo ci) {
+		ClientCaptureController.onRenderPhase(CaptureHudMode.POST_HUD);
+	}*/
+	//? } else {
+	/*@Inject(
+			method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
+			at = @At(
+					value = "INVOKE",
+					target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel(Lnet/minecraft/client/DeltaTracker;)V",
+					shift = At.Shift.AFTER))
+	private void melttape$afterRenderLevel(CallbackInfo ci) {
+		ClientCaptureController.onRenderPhase(CaptureHudMode.PRE_HUD);
+	}
+
+	@Inject(method = "render(Lnet/minecraft/client/DeltaTracker;Z)V", at = @At("RETURN"))
+	private void melttape$afterGuiRender(CallbackInfo ci) {
+		ClientCaptureController.onRenderPhase(CaptureHudMode.POST_HUD);
+	}*/
+	//? }
 }

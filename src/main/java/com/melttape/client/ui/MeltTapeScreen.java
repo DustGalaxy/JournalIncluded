@@ -2,6 +2,8 @@ package com.melttape.client.ui;
 
 import com.melttape.MeltTapeClientMod;
 import com.melttape.client.capture.ClientCaptureController;
+import com.melttape.client.compat.McCompat;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import com.melttape.client.ui.book.AdvancementFilterOverlay;
 import com.melttape.client.ui.book.BookshelfDrawer;
 import com.melttape.client.ui.book.MomentPreviewWindow;
@@ -35,12 +37,22 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+//? if >=26.1 {
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.network.chat.Component;
+//? } else if >=1.21.9 {
+/*import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;*/
+//? } else {
+/*import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.util.StringUtil;*/
+//? }
 
 /**
  * Windowless, diegetic in-game journal screen floating directly over the live Minecraft world.
@@ -92,6 +104,11 @@ public final class MeltTapeScreen extends Screen {
 	private Rect headerHudToggleRect = new Rect(0, 0, 0, 0);
 	private Rect headerSettingsRect = new Rect(0, 0, 0, 0);
 	private Rect headerCloseRect = new Rect(0, 0, 0, 0);
+	//? if <1.21.9 {
+	/*private long lastClickTimeMs = 0L;
+	private double lastClickX = -1000.0;
+	private double lastClickY = -1000.0;*/
+	//? }
 
 	public MeltTapeScreen() {
 		super(Component.translatable("mod.melt_tape.name"));
@@ -222,8 +239,24 @@ public final class MeltTapeScreen extends Screen {
 		JournalSounds.playPageTurn();
 	}
 
+	//? if >=26.1 {
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor rawGraphics, int mouseX, int mouseY, float delta) {
+		renderContent(new GuiDraw(rawGraphics), mouseX, mouseY, delta);
+	}
+	//? } else {
+	/*@Override
+	public void render(GuiGraphics rawGraphics, int mouseX, int mouseY, float delta) {
+		renderContent(new GuiDraw(rawGraphics), mouseX, mouseY, delta);
+	}
+
+	@Override
+	public void renderBackground(GuiGraphics rawGraphics, int mouseX, int mouseY, float delta) {
+		// Windowless diegetic journal floats directly over the live world
+	}*/
+	//? }
+
+	private void renderContent(GuiDraw graphics, int mouseX, int mouseY, float delta) {
 		long nowMs = System.currentTimeMillis();
 		long dt = Math.max(0L, Math.min(100L, nowMs - this.lastFrameMs));
 		this.lastFrameMs = nowMs;
@@ -296,21 +329,21 @@ public final class MeltTapeScreen extends Screen {
 							bc.right() + shOff, bc.bottom() + shOff + 2, shAlpha);
 				}
 
-				graphics.pose().pushMatrix();
+				graphics.pushPose();
 				try {
-					graphics.pose().translate(cx + slideX, cy + liftY);
+					graphics.translate(cx + slideX, cy + liftY);
 					if (Math.abs(tiltRad) > 0.0005f) {
-						graphics.pose().rotate(tiltRad);
+						graphics.rotate(tiltRad);
 					}
 					if (Math.abs(scale - 1.0f) > 0.0005f) {
-						graphics.pose().scale(scale, scale);
+						graphics.scale(scale, scale);
 					}
-					graphics.pose().translate(-cx, -cy);
+					graphics.translate(-cx, -cy);
 					this.bookPanel.render(graphics, this.font, this.layout, this.controller,
 							this.clipPlayer, this.musicPlayer, this.flipAnimator, allowTooltips, mouseX, mouseY);
 					renderBookResizeHandles(graphics, mouseX, mouseY);
 				} finally {
-					graphics.pose().popMatrix();
+					graphics.popPose();
 				}
 			} else {
 				this.bookPanel.render(graphics, this.font, this.layout, this.controller,
@@ -347,7 +380,7 @@ public final class MeltTapeScreen extends Screen {
 		this.advancementFilter.render(graphics, this.font, this.width, this.height, mouseX, mouseY);
 	}
 
-	private void renderTimelineDragGhost(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+	private void renderTimelineDragGhost(GuiDraw graphics, int mouseX, int mouseY) {
 		int gx = mouseX - 24;
 		int gy = mouseY - 17;
 		int gw = 48;
@@ -355,10 +388,10 @@ public final class MeltTapeScreen extends Screen {
 		float tiltRad = (float) Math.toRadians(this.timelineCardSpring.tiltDeg());
 		float cx = gx + gw / 2.0f;
 		float cy = gy + gh / 2.0f;
-		graphics.pose().pushMatrix();
+		graphics.pushPose();
 		try {
 			if (Math.abs(tiltRad) > 0.0005f) {
-				graphics.pose().rotateAbout(tiltRad, cx, cy);
+				graphics.rotateAbout(tiltRad, cx, cy);
 			}
 			graphics.fill(gx + 3, gy + 4, gx + gw + 3, gy + gh + 4, 0x66000000);
 			SlateTheme.drawCard(graphics, gx, gy, gw, gh, 0xEEFAF6EE, SlateTheme.ACCENT_CYAN);
@@ -369,18 +402,17 @@ public final class MeltTapeScreen extends Screen {
 			if (found.isPresent()) {
 				var thumbId = this.clipPlayer.thumbTextureIdFor(this.controller.library(), found.get());
 				if (thumbId != null) {
-					graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, thumbId,
-							gx + 3, gy + 3, 0.0f, 0.0f, gw - 6, gh - 12, gw - 6, gh - 12);
+					graphics.blit(thumbId, gx + 3, gy + 3, gw - 6, gh - 12);
 				}
 				String cap = SlateTheme.ellipsize(this.font, "+ " + found.get().title, gw - 6);
 				graphics.text(this.font, cap, gx + 3, gy + gh - 9, 0xFF0F172A, false);
 			}
 		} finally {
-			graphics.pose().popMatrix();
+			graphics.popPose();
 		}
 	}
 
-	private void renderBookResizeHandles(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+	private void renderBookResizeHandles(GuiDraw graphics, int mouseX, int mouseY) {
 		if (this.layout == null) {
 			return;
 		}
@@ -401,7 +433,7 @@ public final class MeltTapeScreen extends Screen {
 		graphics.fill(c.right() - 7, c.bottom() - 2, c.right(), c.bottom(), colBR);
 	}
 
-	private void renderCornerControls(GuiGraphicsExtractor graphics, Rect header, int mouseX, int mouseY) {
+	private void renderCornerControls(GuiDraw graphics, Rect header, int mouseX, int mouseY) {
 		int y = header.y() + 2;
 
 		this.headerCloseRect = new Rect(header.right() - 14, y, 12, 12);
@@ -428,7 +460,7 @@ public final class MeltTapeScreen extends Screen {
 				hoverClose ? SlateTheme.DANGER : 0xCCCBD5E1, true);
 	}
 
-	private static void drawGearIcon(GuiGraphicsExtractor graphics, int x, int y, int color) {
+	private static void drawGearIcon(GuiDraw graphics, int x, int y, int color) {
 		// Crisp 9x9 pixel-art gear icon with 8 symmetric teeth and hollow center
 		graphics.fill(x + 4, y, x + 5, y + 2, color);         // top tooth
 		graphics.fill(x + 4, y + 7, x + 5, y + 9, color);     // bottom tooth
@@ -445,12 +477,32 @@ public final class MeltTapeScreen extends Screen {
 		graphics.fill(x + 6, y + 3, x + 7, y + 6, color);
 	}
 
+	//? if >=1.21.9 {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		double mx = event.x();
-		double my = event.y();
-		int button = event.button();
+		if (handleMouseClicked(event.x(), event.y(), event.button(), doubleClick)) {
+			return true;
+		}
+		return super.mouseClicked(event, doubleClick);
+	}
+	//? } else {
+	/*@Override
+	public boolean mouseClicked(double mx, double my, int button) {
+		long now = System.currentTimeMillis();
+		boolean doubleClick = button == InputConstants.MOUSE_BUTTON_LEFT
+				&& (now - this.lastClickTimeMs) < 320L
+				&& Math.hypot(mx - this.lastClickX, my - this.lastClickY) < 6.0;
+		this.lastClickTimeMs = now;
+		this.lastClickX = mx;
+		this.lastClickY = my;
+		if (handleMouseClicked(mx, my, button, doubleClick)) {
+			return true;
+		}
+		return super.mouseClicked(mx, my, button);
+	}*/
+	//? }
 
+	private boolean handleMouseClicked(double mx, double my, int button, boolean doubleClick) {
 		if (this.advancementFilter.isOpen()) {
 			return this.advancementFilter.mouseClicked(mx, my, button);
 		}
@@ -464,7 +516,7 @@ public final class MeltTapeScreen extends Screen {
 			return true;
 		}
 		if (this.layout == null) {
-			return super.mouseClicked(event, doubleClick);
+			return false;
 		}
 
 		if (button == InputConstants.MOUSE_BUTTON_LEFT) {
@@ -566,20 +618,37 @@ public final class MeltTapeScreen extends Screen {
 			this.bookDragOrigOffsetY = this.bookOffsetY;
 			return true;
 		}
-		return super.mouseClicked(event, doubleClick);
+		return false;
 	}
 
+	//? if >=1.21.9 {
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+		if (handleMouseDragged(event.x(), event.y())) {
+			return true;
+		}
+		return super.mouseDragged(event, dragX, dragY);
+	}
+	//? } else {
+	/*@Override
+	public boolean mouseDragged(double mx, double my, int button, double dragX, double dragY) {
+		if (handleMouseDragged(mx, my)) {
+			return true;
+		}
+		return super.mouseDragged(mx, my, button, dragX, dragY);
+	}*/
+	//? }
+
+	private boolean handleMouseDragged(double mx, double my) {
 		if (this.confirmDialog.isOpen()) {
 			return true;
 		}
-		if (this.momentPreviewWindow.mouseDragged(event.x(), event.y(), this.width, this.height, this.clipPlayer)) {
+		if (this.momentPreviewWindow.mouseDragged(mx, my, this.width, this.height, this.clipPlayer)) {
 			return true;
 		}
 		if (this.resizingCorner != BookResizeCorner.NONE) {
-			double dx = event.x() - this.resizeStartMouseX;
-			double dy = event.y() - this.resizeStartMouseY;
+			double dx = mx - this.resizeStartMouseX;
+			double dy = my - this.resizeStartMouseY;
 			double targetW = this.resizingCorner == BookResizeCorner.BOTTOM_RIGHT
 					? this.resizeStartCoverW + dx * 2.0
 					: this.resizeStartCoverW - dx * 2.0;
@@ -593,8 +662,8 @@ public final class MeltTapeScreen extends Screen {
 			return true;
 		}
 		if (this.draggingBook) {
-			int nextOffsetX = this.bookDragOrigOffsetX + (int) Math.round(event.x() - this.bookDragStartMouseX);
-			int nextOffsetY = this.bookDragOrigOffsetY + (int) Math.round(event.y() - this.bookDragStartMouseY);
+			int nextOffsetX = this.bookDragOrigOffsetX + (int) Math.round(mx - this.bookDragStartMouseX);
+			int nextOffsetY = this.bookDragOrigOffsetY + (int) Math.round(my - this.bookDragStartMouseY);
 			DraftCLayout centered = BookLayoutCalculator.calculate(
 					this.width, this.height, 0, 0, this.bookScaleW, this.bookScaleH);
 			this.layout = BookLayoutCalculator.calculate(
@@ -603,18 +672,35 @@ public final class MeltTapeScreen extends Screen {
 			this.bookOffsetY = this.layout.bookCover().y() - centered.bookCover().y();
 			return true;
 		}
-		if (this.timelinePanel.mouseDragged(event.x(), event.y())) {
+		if (this.timelinePanel.mouseDragged(mx, my)) {
 			return true;
 		}
 		if (!this.controller.isSettingsOpen() && !this.bookShelved && this.layout != null
-				&& this.bookPanel.mouseDragged(event.x(), event.y(), this.layout, this.controller)) {
+				&& this.bookPanel.mouseDragged(mx, my, this.layout, this.controller)) {
 			return true;
 		}
-		return super.mouseDragged(event, dragX, dragY);
+		return false;
 	}
 
+	//? if >=1.21.9 {
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
+		if (handleMouseReleased(event.x(), event.y())) {
+			return true;
+		}
+		return super.mouseReleased(event);
+	}
+	//? } else {
+	/*@Override
+	public boolean mouseReleased(double mx, double my, int button) {
+		if (handleMouseReleased(mx, my)) {
+			return true;
+		}
+		return super.mouseReleased(mx, my, button);
+	}*/
+	//? }
+
+	private boolean handleMouseReleased(double mx, double my) {
 		if (this.confirmDialog.isOpen()) {
 			return true;
 		}
@@ -631,7 +717,7 @@ public final class MeltTapeScreen extends Screen {
 		}
 		if (this.draggingBook) {
 			this.draggingBook = false;
-			if (this.bookshelfDrawer.isDropZone(event.x(), event.y())) {
+			if (this.bookshelfDrawer.isDropZone(mx, my)) {
 				this.controller.saveActiveBook();
 				this.bookShelved = true;
 				this.bookOffsetX = 0;
@@ -649,8 +735,6 @@ public final class MeltTapeScreen extends Screen {
 					&& !this.bookShelved
 					&& this.controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK
 					&& this.layout != null) {
-				double mx = event.x();
-				double my = event.y();
 				int targetPage = -1;
 				Rect pageRect = null;
 				if (this.layout.leftPage().contains(mx, my)) {
@@ -675,7 +759,7 @@ public final class MeltTapeScreen extends Screen {
 		if (!this.controller.isSettingsOpen() && this.bookPanel.mouseReleased(this.controller)) {
 			return true;
 		}
-		return super.mouseReleased(event);
+		return false;
 	}
 
 	@Override
@@ -695,17 +779,33 @@ public final class MeltTapeScreen extends Screen {
 		return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
 	}
 
+	//? if >=1.21.9 {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		int key = event.key();
+		if (handleKeyPressed(event.key(), event.modifiers())) {
+			return true;
+		}
+		return super.keyPressed(event);
+	}
+	//? } else {
+	/*@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		if (handleKeyPressed(keyCode, modifiers)) {
+			return true;
+		}
+		return super.keyPressed(keyCode, scanCode, modifiers);
+	}*/
+	//? }
+
+	private boolean handleKeyPressed(int key, int modifiers) {
 		if (this.advancementFilter.isOpen()) {
-			return this.advancementFilter.keyPressed(event);
+			return this.advancementFilter.keyPressed(key);
 		}
 		if (this.confirmDialog.isOpen()) {
-			return this.confirmDialog.keyPressed(event);
+			return this.confirmDialog.keyPressed(key);
 		}
 		if (this.inlineEditor.isActive()) {
-			return this.inlineEditor.keyPressed(event);
+			return this.inlineEditor.keyPressed(key, modifiers);
 		}
 		if (key == InputConstants.KEY_ESCAPE) {
 			if (this.momentPreviewWindow.isOpen()) {
@@ -780,7 +880,7 @@ public final class MeltTapeScreen extends Screen {
 				return true;
 			}
 		}
-		if ((event.modifiers() & 2) != 0) {
+		if ((modifiers & 2) != 0) {
 			if (key == InputConstants.KEY_Z) {
 				this.controller.undo();
 				return true;
@@ -790,14 +890,31 @@ public final class MeltTapeScreen extends Screen {
 				return true;
 			}
 		}
-		return super.keyPressed(event);
+		return false;
 	}
 
+	//? if >=1.21.9 {
 	@Override
 	public boolean charTyped(CharacterEvent event) {
+		if (handleCharTyped(event.isAllowedChatCharacter(), event.codepointAsString())) {
+			return true;
+		}
+		return super.charTyped(event);
+	}
+	//? } else {
+	/*@Override
+	public boolean charTyped(char codePoint, int modifiers) {
+		if (handleCharTyped(StringUtil.isAllowedChatCharacter(codePoint), Character.toString(codePoint))) {
+			return true;
+		}
+		return super.charTyped(codePoint, modifiers);
+	}*/
+	//? }
+
+	private boolean handleCharTyped(boolean allowed, String chars) {
 		if (this.advancementFilter.isOpen()) {
-			if (event.isAllowedChatCharacter()) {
-				return this.advancementFilter.charTyped(event.codepointAsString());
+			if (allowed) {
+				return this.advancementFilter.charTyped(chars);
 			}
 			return true;
 		}
@@ -805,18 +922,18 @@ public final class MeltTapeScreen extends Screen {
 			return true;
 		}
 		if (this.inlineEditor.isActive()) {
-			if (event.isAllowedChatCharacter()) {
-				return this.inlineEditor.charTyped(event.codepointAsString());
+			if (allowed) {
+				return this.inlineEditor.charTyped(chars);
 			}
 			return true;
 		}
-		if (this.bookshelfDrawer.isSearchFocused() && event.isAllowedChatCharacter()) {
-			return this.bookshelfDrawer.handleCharTyped(event.codepointAsString());
+		if (this.bookshelfDrawer.isSearchFocused() && allowed) {
+			return this.bookshelfDrawer.handleCharTyped(chars);
 		}
-		if (this.timelinePanel.isSearchFocused() && event.isAllowedChatCharacter()) {
-			return this.timelinePanel.handleCharTyped(event.codepointAsString(), this.controller);
+		if (this.timelinePanel.isSearchFocused() && allowed) {
+			return this.timelinePanel.handleCharTyped(chars, this.controller);
 		}
-		return super.charTyped(event);
+		return false;
 	}
 
 	@Override
@@ -838,7 +955,7 @@ public final class MeltTapeScreen extends Screen {
 					JournalSounds.playPlaceWidget();
 					Minecraft mc = Minecraft.getInstance();
 					if (mc != null && mc.player != null) {
-						mc.player.sendOverlayMessage(Component.translatable(
+						McCompat.sendOverlayMessage(mc.player, Component.translatable(
 								"melt_tape.toast.story_imported", res.importedStory().title));
 					}
 				} catch (IOException ignored) {
@@ -857,11 +974,11 @@ public final class MeltTapeScreen extends Screen {
 				FfmpegLocator.installFromDrop(candidate, this.controller.library().rootDir());
 				JournalSounds.playPlaceWidget();
 				if (mc != null && mc.player != null) {
-					mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.ffmpeg_installed"));
+					McCompat.sendOverlayMessage(mc.player, Component.translatable("melt_tape.toast.ffmpeg_installed"));
 				}
 			} catch (IOException ignored) {
 				if (mc != null && mc.player != null) {
-					mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.ffmpeg_install_failed"));
+					McCompat.sendOverlayMessage(mc.player, Component.translatable("melt_tape.toast.ffmpeg_install_failed"));
 				}
 			}
 			return;
@@ -910,7 +1027,7 @@ public final class MeltTapeScreen extends Screen {
 				JournalSounds.playPlaceWidget();
 				Minecraft mc = Minecraft.getInstance();
 				if (mc != null && mc.player != null) {
-					mc.player.sendOverlayMessage(Component.translatable(
+					McCompat.sendOverlayMessage(mc.player, Component.translatable(
 							"melt_tape.toast.assets_imported", res.importedCount()));
 				}
 			}
@@ -921,10 +1038,7 @@ public final class MeltTapeScreen extends Screen {
 
 	@Override
 	public void removed() {
-		Minecraft mc = Minecraft.getInstance();
-		if (mc != null) {
-			mc.onTextInputFocusChange(this, false);
-		}
+		McCompat.setTextInputFocus(this, false);
 		this.inlineEditor.close();
 		this.controller.saveActiveBook();
 		this.musicPlayer.close();

@@ -4,8 +4,7 @@ import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.List;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.input.KeyEvent;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 
@@ -58,7 +57,7 @@ public final class ConfirmDialogOverlay {
 		this.onConfirm = null;
 	}
 
-	public void render(GuiGraphicsExtractor graphics, Font font, int screenW, int screenH, int mouseX, int mouseY) {
+	public void render(GuiDraw graphics, Font font, int screenW, int screenH, int mouseX, int mouseY) {
 		if (!this.open) {
 			return;
 		}
@@ -155,11 +154,10 @@ public final class ConfirmDialogOverlay {
 		return true;
 	}
 
-	public boolean keyPressed(KeyEvent event) {
+	public boolean keyPressed(int key) {
 		if (!this.open) {
 			return false;
 		}
-		int key = event.key();
 		if (key == InputConstants.KEY_ESCAPE) {
 			close();
 			return true;

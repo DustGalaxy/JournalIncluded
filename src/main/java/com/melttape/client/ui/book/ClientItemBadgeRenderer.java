@@ -3,6 +3,9 @@ package com.melttape.client.ui.book;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.melttape.MeltTapeClientMod;
+import com.melttape.client.compat.McCompat;
+import com.melttape.client.compat.McCompat.GuiDraw;
+import com.melttape.client.compat.McCompat.TexId;
 import com.melttape.client.ui.book.WidgetHandleRenderer.HandleHit;
 import com.melttape.client.ui.media.SbClipTexturePlayer;
 import com.melttape.client.ui.slate.SlateTheme;
@@ -21,11 +24,8 @@ import java.util.Optional;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -186,9 +186,9 @@ public final class ClientItemBadgeRenderer {
 		}
 
 		if (!itemId.isBlank()) {
-			Identifier id = Identifier.tryParse(itemId.trim());
+			TexId id = McCompat.tryParseTexId(itemId.trim());
 			if (id != null) {
-				Optional<Item> itemOpt = BuiltInRegistries.ITEM.getOptional(id);
+				Optional<Item> itemOpt = BuiltInRegistries.ITEM.getOptional(id.raw());
 				if (itemOpt.isPresent() && itemOpt.get() != Items.AIR) {
 					int count = parsePositiveCount(countRaw, 1);
 					return new ItemStack(itemOpt.get(), Math.min(99, count));
@@ -211,7 +211,7 @@ public final class ClientItemBadgeRenderer {
 	}
 
 	public static void renderItemChip(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect box,
 			CanvasWidget widget,
@@ -238,7 +238,7 @@ public final class ClientItemBadgeRenderer {
 		}
 	}
 
-	private static void renderIconOnly(GuiGraphicsExtractor graphics, Font font, Rect box, ItemStack stack) {
+	private static void renderIconOnly(GuiDraw graphics, Font font, Rect box, ItemStack stack) {
 		if (stack.isEmpty()) {
 			SlateTheme.drawCenteredText(graphics, font, "[?]",
 					box.x() + box.width() / 2, box.y() + Math.max(2, (box.height() - font.lineHeight) / 2),
@@ -254,17 +254,17 @@ public final class ClientItemBadgeRenderer {
 		} else {
 			float cx = box.x() + box.width() / 2.0f;
 			float cy = box.y() + box.height() / 2.0f;
-			graphics.pose().pushMatrix();
-			graphics.pose().translate(cx, cy);
-			graphics.pose().scale((float) scale, (float) scale);
+			graphics.pushPose();
+			graphics.translate(cx, cy);
+			graphics.scale((float) scale, (float) scale);
 			graphics.item(stack, -8, -8);
 			graphics.itemDecorations(font, stack, -8, -8);
-			graphics.pose().popMatrix();
+			graphics.popPose();
 		}
 	}
 
 	private static void renderStyledBadge(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect box,
 			CanvasWidget widget,
@@ -302,7 +302,7 @@ public final class ClientItemBadgeRenderer {
 	}
 
 	public static void drawIconSlotWell(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			int iconX,
 			int iconY,
 			int boxW,
@@ -330,16 +330,15 @@ public final class ClientItemBadgeRenderer {
 	}
 
 	public static void drawBadgeFrame(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Rect box,
 			ItemBadgeStyle style,
 			PaperStyle paper,
 			SbClipTexturePlayer player) {
 		if (style.customTexturePath() != null && player != null) {
-			Identifier tex = player.customAssetTextureId(style.customTexturePath());
+			TexId tex = player.customAssetTextureId(style.customTexturePath());
 			if (tex != null) {
-				graphics.blit(RenderPipelines.GUI_TEXTURED, tex,
-						box.x(), box.y(), 0.0f, 0.0f, box.width(), box.height(), box.width(), box.height());
+				graphics.blit(tex, box.x(), box.y(), box.width(), box.height());
 				return;
 			}
 		}
@@ -419,7 +418,7 @@ public final class ClientItemBadgeRenderer {
 	}
 
 	private static void renderItemTooltip(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			CanvasWidget widget,
 			ItemStack stack,
@@ -460,9 +459,9 @@ public final class ClientItemBadgeRenderer {
 			return;
 		}
 		if (hasLiveStack) {
-			graphics.setTooltipForNextFrame(font, tip, stack.getTooltipImage(), mouseX, mouseY);
+			graphics.tooltip(font, tip, stack.getTooltipImage(), mouseX, mouseY);
 		} else {
-			graphics.setComponentTooltipForNextFrame(font, tip, mouseX, mouseY);
+			graphics.componentTooltip(font, tip, mouseX, mouseY);
 		}
 	}
 }

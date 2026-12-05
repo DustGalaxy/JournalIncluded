@@ -54,7 +54,9 @@ import com.melttape.core.storage.SamplePackGenerator;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.melttape.core.storage.StoryBundleArchive;
 import com.melttape.core.storage.StoryCollection;
-import com.mojang.blaze3d.Blaze3D;
+import com.melttape.client.compat.McCompat;
+import com.melttape.client.compat.McCompat.GuiDraw;
+import com.melttape.client.compat.McCompat.TexId;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -74,19 +76,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.WrittenBookContent;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
+//? if >=26.1 {
 import net.minecraft.world.level.block.entity.SignTextSlot;
+//? }
 import net.minecraft.world.phys.BlockHitResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -368,7 +368,7 @@ public final class BookCanvasPanel {
 	}
 
 	public void render(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			DraftCLayout layout,
 			AlbumSessionController controller,
@@ -590,7 +590,7 @@ public final class BookCanvasPanel {
 	}
 
 	private void renderRightEdgeQuillTabs(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect bookCover,
 			BookCoverStyle coverStyle,
@@ -672,7 +672,7 @@ public final class BookCanvasPanel {
 	}
 
 	private static void drawEdgeToolTab(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Rect rect,
 			BookToolbarIcons.Icon icon,
 			boolean active,
@@ -688,7 +688,7 @@ public final class BookCanvasPanel {
 	}
 
 	private void renderRightEdgeTooltip(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			DraftCLayout layout,
 			int mouseX,
@@ -733,7 +733,7 @@ public final class BookCanvasPanel {
 	}
 
 	private void renderStoryBookmarks(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect bookCover,
 			AlbumSessionController controller,
@@ -784,7 +784,7 @@ public final class BookCanvasPanel {
 	}
 
 	private void renderPageContent(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect pageRect,
 			ScrapbookPage page,
@@ -940,7 +940,7 @@ public final class BookCanvasPanel {
 	}
 
 	private static void drawPageCornerCurl(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect rect,
 			boolean bottomLeft,
@@ -962,7 +962,7 @@ public final class BookCanvasPanel {
 		SlateTheme.drawPaperText(graphics, font, glyph, rect.x() + 5, rect.y() + 4, textColor, paper);
 	}
 
-	private static void drawEditorialHeaderRule(GuiGraphicsExtractor graphics, Rect pageRect, PaperStyle paper) {
+	private static void drawEditorialHeaderRule(GuiDraw graphics, Rect pageRect, PaperStyle paper) {
 		int ruleY = pageRect.y() + 16;
 		int ruleColor = SlateTheme.withAlpha(paper.borderColor(), 0x88);
 		int leftX = pageRect.x() + 8;
@@ -976,7 +976,7 @@ public final class BookCanvasPanel {
 	}
 
 	private void renderWidget(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect box,
 			int pageIndex,
@@ -992,8 +992,8 @@ public final class BookCanvasPanel {
 		if (rotated) {
 			float cx = box.x() + box.width() / 2.0f;
 			float cy = box.y() + box.height() / 2.0f;
-			graphics.pose().pushMatrix();
-			graphics.pose().rotateAbout((float) Math.toRadians(widget.rotationDeg), cx, cy);
+			graphics.pushPose();
+			graphics.rotateAbout((float) Math.toRadians(widget.rotationDeg), cx, cy);
 		}
 		try {
 			boolean imageSticker = "sticker".equals(widget.typeId)
@@ -1020,13 +1020,13 @@ public final class BookCanvasPanel {
 			}
 		} finally {
 			if (rotated) {
-				graphics.pose().popMatrix();
+				graphics.popPose();
 			}
 		}
 	}
 
 	private void renderMediaWidget(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect box,
 			int pageIndex,
@@ -1063,7 +1063,7 @@ public final class BookCanvasPanel {
 		String contextKey = controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK
 				? "story:" + controller.activeStoryBookId()
 				: (widgetEntry != null ? widgetEntry.id : "");
-		Identifier texId = player.textureIdFor(controller.library(), contextKey, widgetEntry, widget);
+		TexId texId = player.textureIdFor(controller.library(), contextKey, widgetEntry, widget);
 		graphics.fill(imgX, imgY, imgX + imgW, imgY + imgH, 0xFF0B111E);
 		if (texId != null) {
 			int srcW = player.mediaWidth(mediaKey) > 0 ? player.mediaWidth(mediaKey)
@@ -1071,7 +1071,7 @@ public final class BookCanvasPanel {
 			int srcH = player.mediaHeight(mediaKey) > 0 ? player.mediaHeight(mediaKey)
 					: (widgetEntry != null && widgetEntry.height > 0 ? widgetEntry.height : 9);
 			Rect fit = fitAspect(imgX, imgY, imgW, imgH, srcW, srcH);
-			graphics.blit(RenderPipelines.GUI_TEXTURED, texId, fit.x(), fit.y(), 0.0f, 0.0f, fit.width(), fit.height(), fit.width(), fit.height());
+			graphics.blit(texId, fit.x(), fit.y(), fit.width(), fit.height());
 		} else {
 			SlateTheme.drawCenteredText(graphics, font, "No Media", imgX + imgW / 2, imgY + imgH / 2 - 4, SlateTheme.TEXT_MUTED);
 		}
@@ -1145,10 +1145,9 @@ public final class BookCanvasPanel {
 					},
 					EmbeddedAssetPool.MAX_FRAME_BADGE_DIM);
 			if (resolved.isPresent()) {
-				Identifier customTex = player.customAssetTextureId(resolved.get());
+				TexId customTex = player.customAssetTextureId(resolved.get());
 				if (customTex != null) {
-					graphics.blit(RenderPipelines.GUI_TEXTURED, customTex,
-							box.x(), box.y(), 0.0f, 0.0f, box.width(), box.height(), box.width(), box.height());
+					graphics.blit(customTex, box.x(), box.y(), box.width(), box.height());
 				}
 			}
 		}
@@ -1181,14 +1180,14 @@ public final class BookCanvasPanel {
 		return "";
 	}
 
-	private static void drawWashiTape(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int argb) {
+	private static void drawWashiTape(GuiDraw graphics, int x, int y, int w, int h, int argb) {
 		graphics.fill(x + 1, y + 1, x + w + 1, y + h + 1, 0x22000000);
 		graphics.fill(x, y, x + w, y + h, argb);
 		graphics.fill(x + 1, y + 1, x + w - 1, y + 2, 0x38FFFFFF);
 	}
 
 	private static void drawPhotoCornerMount(
-			GuiGraphicsExtractor graphics, int cx, int cy, boolean left, boolean top, int color) {
+			GuiDraw graphics, int cx, int cy, boolean left, boolean top, int color) {
 		int arm = 7;
 		int thick = 2;
 		int hx0 = left ? cx : cx - arm;
@@ -1205,7 +1204,7 @@ public final class BookCanvasPanel {
 	}
 
 	private void drawClipFilmstripOverlay(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			int imgX,
 			int imgY,
@@ -1251,7 +1250,7 @@ public final class BookCanvasPanel {
 	}
 
 	private void renderPipNoteWidget(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect box,
 			CanvasWidget widget,
@@ -1308,7 +1307,7 @@ public final class BookCanvasPanel {
 	}
 
 	private void renderStickerWidget(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect box,
 			CanvasWidget widget,
@@ -1317,7 +1316,7 @@ public final class BookCanvasPanel {
 		String assetId = widget.properties.getOrDefault("assetId", "");
 		String embeddedHash = widget.properties.getOrDefault("embeddedHash", "");
 		if (!assetId.isBlank() || !embeddedHash.isBlank()) {
-			Identifier stickerTex = null;
+			TexId stickerTex = null;
 			if (!embeddedHash.isBlank()) {
 				Optional<Path> resolved = controller.library().embeddedPool().resolveOrHeal(
 						embeddedHash,
@@ -1334,11 +1333,9 @@ public final class BookCanvasPanel {
 			if (stickerTex != null) {
 				if (assetId.startsWith("res:melt_tape:")) {
 					Rect sq = fitAspect(box.x(), box.y(), box.width(), box.height(), 1, 1);
-					graphics.blit(RenderPipelines.GUI_TEXTURED, stickerTex,
-							sq.x(), sq.y(), 0.0f, 0.0f, sq.width(), sq.height(), sq.width(), sq.height());
+					graphics.blit(stickerTex, sq.x(), sq.y(), sq.width(), sq.height());
 				} else {
-					graphics.blit(RenderPipelines.GUI_TEXTURED, stickerTex,
-							box.x(), box.y(), 0.0f, 0.0f, box.width(), box.height(), box.width(), box.height());
+					graphics.blit(stickerTex, box.x(), box.y(), box.width(), box.height());
 				}
 				return;
 			}
@@ -1366,7 +1363,7 @@ public final class BookCanvasPanel {
 	}
 
 	private static void drawRoundedSticker(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			int x,
 			int y,
 			int w,
@@ -1411,7 +1408,7 @@ public final class BookCanvasPanel {
 		}
 	}
 
-	private void renderTextWidget(GuiGraphicsExtractor graphics, Font font, Rect box, CanvasWidget widget, PaperStyle paper) {
+	private void renderTextWidget(GuiDraw graphics, Font font, Rect box, CanvasWidget widget, PaperStyle paper) {
 		SlateTheme.drawCard(graphics, box.x(), box.y(), box.width(), box.height(), paper.cardBg(), paper.borderColor());
 		String text = widget.properties.getOrDefault("text", "Note");
 		List<WrappedLine> lines = TextWrapHelper.wrap(text, Math.max(16, box.width() - 8), font::width);
@@ -1427,7 +1424,7 @@ public final class BookCanvasPanel {
 	}
 
 	private void renderStickerPicker(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			AlbumSessionController controller,
 			DraftCLayout layout,
@@ -1618,10 +1615,9 @@ public final class BookCanvasPanel {
 						SlateTheme.INPUT_BG, hover ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
 
 				StickerAsset asset = stickers.get(i);
-				Identifier previewTex = player.customAssetTextureId(asset);
+				TexId previewTex = player.customAssetTextureId(asset);
 				if (previewTex != null) {
-					graphics.blit(RenderPipelines.GUI_TEXTURED, previewTex,
-							cx + (cellW - 30) / 2, cy + 3, 0.0f, 0.0f, 30, 30, 30, 30);
+					graphics.blit(previewTex, cx + (cellW - 30) / 2, cy + 3, 30, 30);
 				} else {
 					graphics.text(font, "...", cx + (cellW - font.width("...")) / 2, cy + 14,
 							SlateTheme.TEXT_MUTED, SlateTheme.TEXT_SHADOW);
@@ -1632,7 +1628,7 @@ public final class BookCanvasPanel {
 						cy + 36,
 						SlateTheme.TEXT_PRIMARY, SlateTheme.TEXT_SHADOW);
 				if (hover && !asset.displayName().isBlank()) {
-					graphics.setTooltipForNextFrame(font, Component.literal(asset.displayName()), mouseX, mouseY);
+					graphics.tooltip(font, Component.literal(asset.displayName()), mouseX, mouseY);
 				}
 				this.stickerChoiceHits.add(new StickerChoiceHit(cell, asset.displayName(), 0, 0, asset.assetId()));
 			}
@@ -1718,7 +1714,7 @@ public final class BookCanvasPanel {
 						JournalSounds.playPlaceWidget();
 						Minecraft mc = Minecraft.getInstance();
 						if (mc != null && mc.player != null) {
-							mc.player.sendOverlayMessage(Component.translatable(
+							McCompat.sendOverlayMessage(mc.player, Component.translatable(
 									"melt_tape.toast.sample_created", res.createdCount()));
 						}
 					} catch (IOException ex) {
@@ -1730,7 +1726,7 @@ public final class BookCanvasPanel {
 					try {
 						Path dir = controller.library().stickersDir();
 						Files.createDirectories(dir);
-						Blaze3D.openPath(dir);
+						McCompat.openPath(dir);
 					} catch (IOException ex) {
 						LOGGER.warn("Failed to open stickers folder", ex);
 					}
@@ -2899,7 +2895,7 @@ public final class BookCanvasPanel {
 			JournalSounds.playPlaceWidget();
 			Minecraft mc = Minecraft.getInstance();
 			if (mc != null && mc.player != null) {
-				mc.player.sendOverlayMessage(Component.translatable(
+				McCompat.sendOverlayMessage(mc.player, Component.translatable(
 						"melt_tape.toast.story_exported", res.archiveFile().getFileName().toString()));
 			}
 		} catch (IOException ex) {
@@ -2912,7 +2908,7 @@ public final class BookCanvasPanel {
 		Optional<ItemStack> heldOpt = ClientItemBadgeRenderer.findHeldItem(mc);
 		if (heldOpt.isEmpty()) {
 			if (mc != null && mc.player != null) {
-				mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.no_held_item"));
+				McCompat.sendOverlayMessage(mc.player, Component.translatable("melt_tape.toast.no_held_item"));
 			}
 			return false;
 		}
@@ -2929,7 +2925,7 @@ public final class BookCanvasPanel {
 		Optional<ItemStack> heldOpt = ClientItemBadgeRenderer.findHeldItem(mc);
 		if (heldOpt.isEmpty()) {
 			if (mc != null && mc.player != null) {
-				mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.no_held_item"));
+				McCompat.sendOverlayMessage(mc.player, Component.translatable("melt_tape.toast.no_held_item"));
 			}
 			return;
 		}
@@ -2960,12 +2956,20 @@ public final class BookCanvasPanel {
 		if (!foundBook && mc.level != null && mc.hitResult instanceof BlockHitResult blockHit
 				&& mc.level.getBlockEntity(blockHit.getBlockPos()) instanceof SignBlockEntity sign) {
 			kind = "sign";
+			//? if >=26.1 {
 			SignTextSlot slot = mc.player != null ? sign.getSlotPlayerIsFacing(mc.player) : SignTextSlot.FRONT;
 			String signBody = extractSignMessages(sign.getText(slot));
 			if (signBody.isEmpty()) {
 				SignTextSlot fallback = slot == SignTextSlot.FRONT ? SignTextSlot.BACK : SignTextSlot.FRONT;
 				signBody = extractSignMessages(sign.getText(fallback));
 			}
+			//? } else {
+			/*boolean facingFront = mc.player == null || sign.isFacingFrontText(mc.player);
+			String signBody = extractSignMessages(sign.getText(facingFront));
+			if (signBody.isEmpty()) {
+				signBody = extractSignMessages(sign.getText(!facingFront));
+			}*/
+			//? }
 			var pos = blockHit.getBlockPos();
 			title = "Sign (" + pos.getX() + ", " + pos.getY() + ", " + pos.getZ() + ")";
 			if (!signBody.isEmpty()) {
@@ -3007,21 +3011,21 @@ public final class BookCanvasPanel {
 				Path src = dir.resolve(entry.mediaFileName);
 				Path out = dir.resolve(entry.id + "." + exporter.fileExtension());
 				if (mc.player != null) {
-					mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.export_started", out.getFileName().toString()));
+					McCompat.sendOverlayMessage(mc.player, Component.translatable("melt_tape.toast.export_started", out.getFileName().toString()));
 				}
 				CompletableFuture.runAsync(() -> {
 					try {
 						exporter.export(src, out);
 						mc.execute(() -> {
 							if (mc.player != null) {
-								mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.export_done", out.getFileName().toString()));
+								McCompat.sendOverlayMessage(mc.player, Component.translatable("melt_tape.toast.export_done", out.getFileName().toString()));
 							}
 						});
 					} catch (Exception ex) {
 						LOGGER.warn("Async export failed for {}", src, ex);
 						mc.execute(() -> {
 							if (mc.player != null) {
-								mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.export_failed"));
+								McCompat.sendOverlayMessage(mc.player, Component.translatable("melt_tape.toast.export_failed"));
 							}
 						});
 					}
@@ -3030,12 +3034,12 @@ public final class BookCanvasPanel {
 			}
 		}
 		if (mc.player != null) {
-			mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.ffmpeg_missing"));
+			McCompat.sendOverlayMessage(mc.player, Component.translatable("melt_tape.toast.ffmpeg_missing"));
 		}
 	}
 
 	private void renderMomentsViewerSpread(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			DraftCLayout layout,
 			AlbumSessionController controller,
@@ -3307,7 +3311,7 @@ public final class BookCanvasPanel {
 	}
 
 	private static int drawMomentStampChip(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			int x,
 			int y,
@@ -3326,7 +3330,7 @@ public final class BookCanvasPanel {
 	}
 
 	private static void drawPrimaryPaperButton(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect rect,
 			String text,
@@ -3345,7 +3349,7 @@ public final class BookCanvasPanel {
 	}
 
 	private static void drawPaperButton(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect rect,
 			String text,
@@ -3411,7 +3415,7 @@ public final class BookCanvasPanel {
 		return new Rect(x, y, w, h);
 	}
 
-	private static void drawArrowStroke(GuiGraphicsExtractor graphics, Rect pageRect, StrokePoint a, StrokePoint b, int thickness, int color) {
+	private static void drawArrowStroke(GuiDraw graphics, Rect pageRect, StrokePoint a, StrokePoint b, int thickness, int color) {
 		int x0 = BookLayoutCalculator.pageToScreenX(pageRect, a.x());
 		int y0 = BookLayoutCalculator.pageToScreenY(pageRect, a.y());
 		int x1 = BookLayoutCalculator.pageToScreenX(pageRect, b.x());

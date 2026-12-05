@@ -1,6 +1,8 @@
 package com.melttape.client.capture;
 
 import com.melttape.MeltTapeClientMod;
+import com.melttape.client.compat.McCompat;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import com.melttape.client.ui.book.ClientArmorBadgeRenderer;
 import com.melttape.client.ui.media.JournalSounds;
 import com.melttape.config.CaptureHudMode;
@@ -29,8 +31,6 @@ import net.minecraft.advancements.AdvancementNode;
 import net.minecraft.advancements.AdvancementType;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.server.IntegratedServer;
@@ -129,14 +129,14 @@ public final class ClientCaptureController {
 		AdvancementNode root = node.root();
 		String groupId = root != null ? root.holder().id().toString() : id;
 		String groupTitle = root != null
-				? root.advancement().display().map(d -> d.title().getString()).orElse("")
+				? root.advancement().display().map(d -> McCompat.displayInfoTitle(d).getString()).orElse("")
 				: "";
 		Optional<DisplayInfo> displayOpt = node.advancement().display();
 		if (displayOpt.isEmpty()) {
 			return new AdvancementInfo(id, groupId, groupTitle, id, AdvancementKind.TASK, false, true);
 		}
 		DisplayInfo display = displayOpt.get();
-		AdvancementKind kind = switch (display.type()) {
+		AdvancementKind kind = switch (McCompat.displayInfoType(display)) {
 			case GOAL -> AdvancementKind.GOAL;
 			case CHALLENGE -> AdvancementKind.CHALLENGE;
 			default -> AdvancementKind.TASK;
@@ -145,10 +145,10 @@ public final class ClientCaptureController {
 				id,
 				groupId,
 				groupTitle,
-				display.title().getString(),
+				McCompat.displayInfoTitle(display).getString(),
 				kind,
 				true,
-				display.hidden());
+				McCompat.displayInfoHidden(display));
 	}
 
 	public CrossInstanceLibrary library() {
@@ -194,7 +194,8 @@ public final class ClientCaptureController {
 		triggerShutterFeedback(isAuto);
 
 		if (cfg.postSeconds > 0) {
-			client.player.sendOverlayMessage(
+			McCompat.sendOverlayMessage(
+					client.player,
 					Component.translatable("melt_tape.toast.clip_recording", cfg.postSeconds));
 		}
 
@@ -210,7 +211,7 @@ public final class ClientCaptureController {
 			String key = cfg.spyglassCameraEnabled
 					? "melt_tape.toast.spyglass_on"
 					: "melt_tape.toast.spyglass_off";
-			client.player.sendOverlayMessage(Component.translatable(key));
+			McCompat.sendOverlayMessage(client.player, Component.translatable(key));
 		}
 	}
 
@@ -219,13 +220,13 @@ public final class ClientCaptureController {
 		cfg.captureHudMode = mode != null ? mode : CaptureHudMode.POST_HUD;
 		this.configManager.save();
 		if (client != null && client.player != null) {
-			client.player.sendOverlayMessage(Component.translatable(
+			McCompat.sendOverlayMessage(client.player, Component.translatable(
 					"melt_tape.toast.hud_mode_changed",
 					Component.translatable(cfg.captureHudMode.translationKey())));
 		}
 	}
 
-	public void renderShutterFlash(GuiGraphicsExtractor graphics) {
+	public void renderShutterFlash(GuiDraw graphics) {
 		long remaining = this.shutterFlashUntilMs - System.currentTimeMillis();
 		if (remaining <= 0L) {
 			return;
@@ -259,7 +260,7 @@ public final class ClientCaptureController {
 			long sec = (remainingMs + 999L) / 1000L;
 			if (sec != this.lastCountdownSecond) {
 				this.lastCountdownSecond = sec;
-				client.player.sendOverlayMessage(Component.translatable("melt_tape.toast.clip_recording", sec));
+				McCompat.sendOverlayMessage(client.player, Component.translatable("melt_tape.toast.clip_recording", sec));
 			}
 		} else {
 			this.lastCountdownSecond = -1L;
@@ -269,11 +270,11 @@ public final class ClientCaptureController {
 		VanillaNoteBridge.tickSignDwell(client, cfg.signDwellPromptEnabled);
 		boolean scoping = cfg.spyglassCameraEnabled && client.player.isScoping();
 		if (scoping && !this.wasScoping) {
-			client.player.sendOverlayMessage(Component.translatable("melt_tape.toast.spyglass_ready"));
+			McCompat.sendOverlayMessage(client.player, Component.translatable("melt_tape.toast.spyglass_ready"));
 		}
 		this.wasScoping = scoping;
 
-		String dim = client.level.dimension().identifier().toString();
+		String dim = McCompat.dimensionId(client);
 		Optional<MomentReason> detected = this.autoMomentDetector.evaluateTick(
 				nowMs,
 				client.player.getHealth(),
@@ -288,7 +289,7 @@ public final class ClientCaptureController {
 			MomentReason reason = detected.get();
 			Component reasonLabel = Component.translatable(reason.translationKey());
 			String exactTitle = buildReasonTitle(reason, dim);
-			client.player.sendOverlayMessage(Component.translatable("melt_tape.toast.auto_moment", reasonLabel));
+			McCompat.sendOverlayMessage(client.player, Component.translatable("melt_tape.toast.auto_moment", reasonLabel));
 			triggerClip(client, List.of("auto", reason.name().toLowerCase(Locale.ROOT)), exactTitle, reasonLabel);
 		}
 	}
@@ -359,7 +360,7 @@ public final class ClientCaptureController {
 		}
 		String title = Component.translatable("melt_tape.moment.title.advancement", info.title()).getString();
 		Component eventLabel = Component.literal(title);
-		client.player.sendOverlayMessage(Component.translatable("melt_tape.toast.auto_moment", eventLabel));
+		McCompat.sendOverlayMessage(client.player, Component.translatable("melt_tape.toast.auto_moment", eventLabel));
 		triggerClip(client, List.of("auto", "advancement"), title, eventLabel);
 	}
 
@@ -415,7 +416,7 @@ public final class ClientCaptureController {
 		}
 		String title = Component.translatable("melt_tape.moment.title.boss", bossName).getString();
 		Component eventLabel = Component.literal(title);
-		client.player.sendOverlayMessage(Component.translatable("melt_tape.toast.auto_moment", eventLabel));
+		McCompat.sendOverlayMessage(client.player, Component.translatable("melt_tape.toast.auto_moment", eventLabel));
 		triggerClip(client, List.of("auto", "boss"), title, eventLabel);
 	}
 
@@ -439,15 +440,9 @@ public final class ClientCaptureController {
 		}
 		Component msg = Component.translatable("melt_tape.toast.photo_saved");
 		if (client.player != null) {
-			client.player.sendOverlayMessage(msg);
+			McCompat.sendOverlayMessage(client.player, msg);
 		}
-		if (client.gui != null && client.gui.toastManager() != null) {
-			SystemToast.addOrUpdate(
-					client.gui.toastManager(),
-					CAPTURE_TOAST_ID,
-					Component.translatable("mod.melt_tape.name"),
-					msg);
-		}
+		McCompat.showSystemToast(client, CAPTURE_TOAST_ID, Component.translatable("mod.melt_tape.name"), msg);
 	}
 
 	private static void notifyClipSaved(
@@ -461,14 +456,12 @@ public final class ClientCaptureController {
 				? eventLabel
 				: Component.translatable("melt_tape.toast.clip_saved", saved.frameCount());
 		if (client.player != null) {
-			client.player.sendOverlayMessage(subtitle);
+			McCompat.sendOverlayMessage(client.player, subtitle);
 		}
-		if (client.gui != null && client.gui.toastManager() != null) {
-			Component header = eventLabel != null
-					? Component.translatable("melt_tape.toast.moment_saved_title")
-					: Component.translatable("mod.melt_tape.name");
-			SystemToast.addOrUpdate(client.gui.toastManager(), CAPTURE_TOAST_ID, header, subtitle);
-		}
+		Component header = eventLabel != null
+				? Component.translatable("melt_tape.toast.moment_saved_title")
+				: Component.translatable("mod.melt_tape.name");
+		McCompat.showSystemToast(client, CAPTURE_TOAST_ID, header, subtitle);
 	}
 
 	private static String buildReasonTitle(MomentReason reason, String dimensionId) {
@@ -520,7 +513,7 @@ public final class ClientCaptureController {
 		boolean takeBufferFrame = !takePhoto
 				&& phase == cfg.captureHudMode
 				&& cfg.clipBufferEnabled
-				&& client.gui.screen() == null
+				&& McCompat.currentScreen(client) == null
 				&& this.coordinator.shouldCaptureFrame(nowMs, cfg.targetFps);
 
 		if (!takePhoto && !takeBufferFrame) {
@@ -535,11 +528,11 @@ public final class ClientCaptureController {
 
 		CaptureSessionCoordinator.CaptureContext context = buildContext(client);
 		try {
-			Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), nativeImage -> {
+			McCompat.takeScreenshot(client, nativeImage -> {
 				try (NativeImage img = nativeImage) {
 					int width = img.getWidth();
 					int height = img.getHeight();
-					int[] abgr = img.getPixelsABGR();
+					int[] abgr = McCompat.getPixelsAbgr(img);
 					if (takePhoto) {
 						this.coordinator.submitPhotoCapture(
 								abgr, width, height, nowMs, cfg, context, saved ->
@@ -567,16 +560,8 @@ public final class ClientCaptureController {
 			Minecraft client, List<String> extraTags, String exactTitle) {
 		WorldSource world = resolveWorldSource(client);
 		String[] instanceInfo = resolveInstanceInfo(client);
-		String dimension = client.level != null
-				? client.level.dimension().identifier().toString()
-				: "minecraft:overworld";
-		String biome = "minecraft:plains";
-		if (client.level != null && client.player != null) {
-			biome = client.level.getBiome(client.player.blockPosition())
-					.unwrapKey()
-					.map(key -> key.identifier().toString())
-					.orElse("minecraft:plains");
-		}
+		String dimension = McCompat.dimensionId(client);
+		String biome = McCompat.biomeId(client);
 		String playerName = client.player != null ? client.player.getName().getString() : "";
 		java.util.Map<String, String> armorSnap = ClientArmorBadgeRenderer.capturePlayerArmorSnapshot(client);
 		return new CaptureSessionCoordinator.CaptureContext(

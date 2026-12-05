@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -69,7 +69,7 @@ public final class StyleBookmarkDrawer {
 	}
 
 	public void renderTabs(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Rect bookCover,
 			BookCoverStyle coverStyle,
 			PaperStyle paperStyle,
@@ -111,7 +111,7 @@ public final class StyleBookmarkDrawer {
 	}
 
 	public void renderDrawer(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			DraftCLayout layout,
 			AlbumSessionController controller,
@@ -229,7 +229,7 @@ public final class StyleBookmarkDrawer {
 		}
 	}
 
-	private static void drawHoverTooltip(GuiGraphicsExtractor graphics, Font font, String label, int x, int y) {
+	private static void drawHoverTooltip(GuiDraw graphics, Font font, String label, int x, int y) {
 		int w = font.width(label) + 8;
 		int h = 13;
 		graphics.fill(x + 1, y + 1, x + w + 1, y + h + 1, SlateTheme.DROPDOWN_SHADOW);

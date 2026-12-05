@@ -23,6 +23,10 @@ bin/
 run/
 logs/
 mods/
+versions/*/build/
+versions/*/bin/
+versions/*/logs/
+versions/*/run/
 
 # java / local
 hs_err_*.log

@@ -1,5 +1,7 @@
 package com.melttape.client.capture;
 
+import com.melttape.client.compat.McCompat;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import com.melttape.client.ui.media.JournalSounds;
 import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.core.scrapbook.PipNoteData;
@@ -10,7 +12,6 @@ import java.util.Optional;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.BookViewScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -28,7 +29,9 @@ import net.minecraft.world.item.component.WrittenBookContent;
 import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
+//? if >=26.1 {
 import net.minecraft.world.level.block.entity.SignTextSlot;
+//? }
 import net.minecraft.world.level.block.state.properties.WoodType;
 import net.minecraft.world.phys.BlockHitResult;
 
@@ -100,15 +103,24 @@ public final class VanillaNoteBridge {
 		if (sign == null) {
 			return Optional.empty();
 		}
+		//? if >=26.1 {
 		List<String> front = readSignText(sign.getText(SignTextSlot.FRONT));
 		List<String> back = readSignText(sign.getText(SignTextSlot.BACK));
+		//? } else {
+		/*List<String> front = readSignText(sign.getText(true));
+		List<String> back = readSignText(sign.getText(false));*/
+		//? }
 		if (isAllBlank(front) && isAllBlank(back)) {
 			return Optional.empty();
 		}
 		WoodType wood = SignBlock.getWoodType(sign.getBlockState().getBlock());
 		String woodName = wood != null ? wood.name() : "oak";
-		SignTextSlot facing = player != null ? sign.getSlotPlayerIsFacing(player) : SignTextSlot.FRONT;
-		String activeSide = facing == SignTextSlot.BACK ? PipNoteData.SIDE_BACK : PipNoteData.SIDE_FRONT;
+		//? if >=26.1 {
+		boolean facingFront = player == null || sign.getSlotPlayerIsFacing(player) == SignTextSlot.FRONT;
+		//? } else {
+		/*boolean facingFront = player == null || sign.isFacingFrontText(player);*/
+		//? }
+		String activeSide = facingFront ? PipNoteData.SIDE_FRONT : PipNoteData.SIDE_BACK;
 		if (PipNoteData.SIDE_BACK.equals(activeSide) && isAllBlank(back) && !isAllBlank(front)) {
 			activeSide = PipNoteData.SIDE_FRONT;
 		}
@@ -126,7 +138,7 @@ public final class VanillaNoteBridge {
 			if (access != null) {
 				int count = access.getPageCount();
 				for (int i = 0; i < count; i++) {
-					Component page = access.getPage(i);
+					var page = access.getPage(i);
 					pages.add(page != null ? page.getString() : "");
 				}
 			}
@@ -147,7 +159,7 @@ public final class VanillaNoteBridge {
 	public static void captureFromSignEdit(
 			SignBlockEntity sign,
 			String[] liveMessages,
-			SignTextSlot activeSlot,
+			boolean isFront,
 			WoodType woodType,
 			Minecraft client) {
 		if (client == null) {
@@ -158,14 +170,23 @@ public final class VanillaNoteBridge {
 			liveLines.add((liveMessages != null && i < liveMessages.length && liveMessages[i] != null)
 					? liveMessages[i] : "");
 		}
-		List<String> front = activeSlot == SignTextSlot.FRONT
+		//? if >=26.1 {
+		List<String> front = isFront
 				? liveLines
 				: (sign != null ? readSignText(sign.getText(SignTextSlot.FRONT)) : List.of("", "", "", ""));
-		List<String> back = activeSlot == SignTextSlot.BACK
+		List<String> back = !isFront
 				? liveLines
 				: (sign != null ? readSignText(sign.getText(SignTextSlot.BACK)) : List.of("", "", "", ""));
+		//? } else {
+		/*List<String> front = isFront
+				? liveLines
+				: (sign != null ? readSignText(sign.getText(true)) : List.of("", "", "", ""));
+		List<String> back = !isFront
+				? liveLines
+				: (sign != null ? readSignText(sign.getText(false)) : List.of("", "", "", ""));*/
+		//? }
 		String woodName = woodType != null ? woodType.name() : "oak";
-		String side = activeSlot == SignTextSlot.BACK ? PipNoteData.SIDE_BACK : PipNoteData.SIDE_FRONT;
+		String side = isFront ? PipNoteData.SIDE_FRONT : PipNoteData.SIDE_BACK;
 		String coords = sign != null
 				? sign.getBlockPos().getX() + ", " + sign.getBlockPos().getY() + ", " + sign.getBlockPos().getZ()
 				: "";
@@ -184,7 +205,7 @@ public final class VanillaNoteBridge {
 		pile.addNote(data, worldName, System.currentTimeMillis());
 		JournalSounds.playPageTurn();
 		if (client != null && client.player != null) {
-			client.player.sendOverlayMessage(Component.translatable(
+			McCompat.sendOverlayMessage(client.player, Component.translatable(
 					"melt_tape.toast.saved_to_desk_pile", data.displayTitle()));
 		}
 	}
@@ -223,13 +244,13 @@ public final class VanillaNoteBridge {
 		if (!creative) {
 			int slot = resolveWritableBookSlot(player);
 			if (slot < 0) {
-				player.sendOverlayMessage(Component.translatable("melt_tape.toast.hold_writable_book"));
+				McCompat.sendOverlayMessage(player, Component.translatable("melt_tape.toast.hold_writable_book"));
 				return false;
 			}
 			Optional<String> titleOpt = signAndLock ? Optional.of(safeTitle) : Optional.empty();
 			client.getConnection().send(new ServerboundEditBookPacket(slot, pages, titleOpt));
 			JournalSounds.playPlaceWidget();
-			player.sendOverlayMessage(Component.translatable(signAndLock
+			McCompat.sendOverlayMessage(player, Component.translatable(signAndLock
 					? "melt_tape.toast.exported_signed_book"
 					: "melt_tape.toast.exported_writable_book", safeTitle));
 			return true;
@@ -242,7 +263,7 @@ public final class VanillaNoteBridge {
 			List<Filterable<Component>> compPages = pages.stream()
 					.map(s -> Filterable.<Component>passThrough(Component.literal(s)))
 					.toList();
-			String author = player.getGameProfile() != null ? player.getGameProfile().name() : "Player";
+			String author = McCompat.playerProfileName(player);
 			result.set(DataComponents.WRITTEN_BOOK_CONTENT, new WrittenBookContent(
 					Filterable.passThrough(safeTitle), author, 0, compPages, true));
 		} else {
@@ -257,7 +278,7 @@ public final class VanillaNoteBridge {
 		}
 
 		Inventory inv = player.getInventory();
-		int hotbarSlot = inv.getSelectedSlot();
+		int hotbarSlot = McCompat.selectedHotbarSlot(inv);
 		ItemStack current = inv.getItem(hotbarSlot);
 		if (!current.isEmpty() && !current.is(Items.WRITABLE_BOOK)) {
 			for (int i = 0; i < 9; i++) {
@@ -270,14 +291,14 @@ public final class VanillaNoteBridge {
 		inv.setItem(hotbarSlot, result);
 		client.getConnection().send(new ServerboundSetCreativeModeSlotPacket(36 + hotbarSlot, result));
 		JournalSounds.playPlaceWidget();
-		player.sendOverlayMessage(Component.translatable(signAndLock
+		McCompat.sendOverlayMessage(player, Component.translatable(signAndLock
 				? "melt_tape.toast.exported_signed_book"
 				: "melt_tape.toast.exported_writable_book", safeTitle));
 		return true;
 	}
 
 	public static void tickSignDwell(Minecraft client, boolean enabled) {
-		if (!enabled || client == null || client.level == null || client.player == null || client.gui.screen() != null) {
+		if (!enabled || client == null || client.level == null || client.player == null || McCompat.currentScreen(client) != null) {
 			resetSignDwell();
 			return;
 		}
@@ -316,10 +337,10 @@ public final class VanillaNoteBridge {
 		resetSignDwell();
 	}
 
-	public static void renderSignDwellHud(GuiGraphicsExtractor graphics, KeyMapping captureSignKey) {
+	public static void renderSignDwellHud(GuiDraw graphics, KeyMapping captureSignKey) {
 		PipNoteData ready = dwellReadySign;
 		Minecraft mc = Minecraft.getInstance();
-		if (ready == null || mc == null || mc.font == null || mc.gui.screen() != null) {
+		if (ready == null || mc == null || mc.font == null || McCompat.currentScreen(mc) != null) {
 			return;
 		}
 		Font font = mc.font;
@@ -342,7 +363,7 @@ public final class VanillaNoteBridge {
 
 	private static int resolveWritableBookSlot(Player player) {
 		if (player.getItemInHand(InteractionHand.MAIN_HAND).is(Items.WRITABLE_BOOK)) {
-			return player.getInventory().getSelectedSlot();
+			return McCompat.selectedHotbarSlot(player.getInventory());
 		}
 		if (player.getItemInHand(InteractionHand.OFF_HAND).is(Items.WRITABLE_BOOK)) {
 			return Inventory.SLOT_OFFHAND;
@@ -353,10 +374,17 @@ public final class VanillaNoteBridge {
 	private static List<String> readSignText(SignText signText) {
 		List<String> lines = new ArrayList<>(4);
 		if (signText != null) {
+			//? if >=26.1 {
 			List<Component> msgs = signText.getMessages(false);
 			for (int i = 0; i < 4; i++) {
 				lines.add(i < msgs.size() && msgs.get(i) != null ? msgs.get(i).getString() : "");
 			}
+			//? } else {
+			/*Component[] msgs = signText.getMessages(false);
+			for (int i = 0; i < 4; i++) {
+				lines.add(i < msgs.length && msgs[i] != null ? msgs[i].getString() : "");
+			}*/
+			//? }
 		} else {
 			lines.addAll(List.of("", "", "", ""));
 		}

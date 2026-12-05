@@ -12,7 +12,7 @@ import com.melttape.core.scrapbook.CanvasWidget;
 import com.melttape.core.scrapbook.ItemBadgeStyle;
 import com.melttape.core.scrapbook.PaperStyle;
 import com.melttape.core.storage.CustomAssetCatalog;
-import com.mojang.blaze3d.Blaze3D;
+import com.melttape.client.compat.McCompat;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -133,7 +133,7 @@ public final class ItemBadgeStylePicker {
 	}
 
 	public void render(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			AlbumSessionController controller,
 			DraftCLayout layout,
@@ -174,7 +174,7 @@ public final class ItemBadgeStylePicker {
 	}
 
 	private void renderBrowseView(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			PaperStyle paper,
 			SbClipTexturePlayer player,
@@ -280,7 +280,7 @@ public final class ItemBadgeStylePicker {
 	}
 
 	private void renderCreatorView(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			PaperStyle paper,
 			SbClipTexturePlayer player,
@@ -390,7 +390,7 @@ public final class ItemBadgeStylePicker {
 	}
 
 	private static void drawHeaderIconBtn(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect rect,
 			String glyph,
@@ -403,7 +403,7 @@ public final class ItemBadgeStylePicker {
 	}
 
 	private static void drawCompactBtn(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect rect,
 			String label,
@@ -538,7 +538,7 @@ public final class ItemBadgeStylePicker {
 			try {
 				Path dir = controller.library().badgesDir();
 				Files.createDirectories(dir);
-				Blaze3D.openPath(dir);
+				McCompat.openPath(dir);
 			} catch (IOException ex) {
 				LOGGER.warn("Failed to open badge styles folder", ex);
 			}

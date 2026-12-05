@@ -20,8 +20,10 @@ public abstract class BookViewScreenMixin extends Screen {
 	@Shadow
 	private BookViewScreen.BookAccess bookAccess;
 
+	//? if >=1.21.11 {
 	@Shadow
 	protected abstract int menuControlsTop();
+	//? }
 
 	protected BookViewScreenMixin(Component title) {
 		super(title);
@@ -31,7 +33,11 @@ public abstract class BookViewScreenMixin extends Screen {
 	private void melttape$addCaptureButton(CallbackInfo ci) {
 		int btnW = 112;
 		int x = (this.width - btnW) / 2;
+		//? if >=1.21.11 {
 		int y = this.menuControlsTop() + 24;
+		//? } else {
+		/*int y = 220;*/
+		//? }
 		this.addRenderableWidget(Button.builder(
 				Component.translatable("melt_tape.button.save_to_desk_pile"),
 				btn -> VanillaNoteBridge.captureFromBookView(this.bookAccess, Minecraft.getInstance()))

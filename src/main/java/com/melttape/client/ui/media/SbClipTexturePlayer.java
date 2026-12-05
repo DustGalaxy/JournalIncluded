@@ -1,6 +1,8 @@
 package com.melttape.client.ui.media;
 
 import com.melttape.MeltTapeClientMod;
+import com.melttape.client.compat.McCompat;
+import com.melttape.client.compat.McCompat.TexId;
 import com.melttape.core.media.SbClipCodec;
 import com.melttape.core.media.VideoFrame;
 import com.melttape.core.scrapbook.CanvasWidget;
@@ -27,7 +29,6 @@ import javax.imageio.ImageIO;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
-import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,7 +45,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 
 	private static final class MediaSlot {
 		final String key;
-		final Identifier textureId;
+		final TexId textureId;
 		SbClipCodec.SbClipReader clipReader;
 		DynamicTexture texture;
 		int mediaWidth = 0;
@@ -57,7 +58,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		final AtomicBoolean decodeInFlight = new AtomicBoolean(false);
 		final AtomicReference<DecodedFrame> pendingFrame = new AtomicReference<>();
 
-		MediaSlot(String key, Identifier textureId) {
+		MediaSlot(String key, TexId textureId) {
 			this.key = key;
 			this.textureId = textureId;
 		}
@@ -114,14 +115,14 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		this.activeEntryId = next;
 	}
 
-	public Identifier textureIdFor(CrossInstanceLibrary library, ScrapbookEntryMetadata entry, CanvasWidget widget) {
+	public TexId textureIdFor(CrossInstanceLibrary library, ScrapbookEntryMetadata entry, CanvasWidget widget) {
 		if (entry == null || entry.id == null || entry.id.isBlank()) {
 			return null;
 		}
 		return textureIdFor(library, entry.id, entry, widget);
 	}
 
-	public Identifier textureIdFor(
+	public TexId textureIdFor(
 			CrossInstanceLibrary library,
 			String contextKey,
 			ScrapbookEntryMetadata fallbackEntry,
@@ -238,7 +239,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		requestFrameAtPlayhead(slot);
 	}
 
-	public Identifier thumbTextureIdFor(CrossInstanceLibrary library, ScrapbookEntryMetadata entry) {
+	public TexId thumbTextureIdFor(CrossInstanceLibrary library, ScrapbookEntryMetadata entry) {
 		if (library == null || entry == null || entry.id == null || entry.id.isBlank()) {
 			return null;
 		}
@@ -253,7 +254,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 					it.remove();
 				}
 			}
-			Identifier texId = Identifier.fromNamespaceAndPath(
+			TexId texId = McCompat.texId(
 					MeltTapeClientMod.MOD_ID, "thumb_slot_" + this.slotSeq.incrementAndGet());
 			slot = new MediaSlot("thumb:" + entry.id, texId);
 			this.thumbSlots.put(entry.id, slot);
@@ -272,7 +273,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		return slot.texture != null ? slot.textureId : null;
 	}
 
-	public Identifier customAssetTextureId(Path pngPath) {
+	public TexId customAssetTextureId(Path pngPath) {
 		if (pngPath == null) {
 			return null;
 		}
@@ -285,12 +286,12 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		return slot.texture != null ? slot.textureId : null;
 	}
 
-	public Identifier customAssetTextureId(CustomAssetCatalog.StickerAsset asset) {
+	public TexId customAssetTextureId(CustomAssetCatalog.StickerAsset asset) {
 		if (asset == null) {
 			return null;
 		}
 		return switch (asset.sourceKind()) {
-			case RESOURCE_LOCATION -> Identifier.tryParse(asset.resourceId());
+			case RESOURCE_LOCATION -> McCompat.tryParseTexId(asset.resourceId());
 			case FILE -> customAssetTextureId(asset.fileOrZipPath());
 			case ZIP_ENTRY -> {
 				if (asset.fileOrZipPath() == null || asset.zipEntryName().isBlank()) {
@@ -329,7 +330,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 					it.remove();
 				}
 			}
-			Identifier texId = Identifier.fromNamespaceAndPath(
+			TexId texId = McCompat.texId(
 					MeltTapeClientMod.MOD_ID, "custom_asset_" + this.slotSeq.incrementAndGet());
 			slot = new MediaSlot("asset:" + key, texId);
 			this.customAssetSlots.put(key, slot);
@@ -362,7 +363,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 			ScrapbookEntryMetadata entry,
 			CanvasWidget widget,
 			String key) {
-		Identifier texId = Identifier.fromNamespaceAndPath(
+		TexId texId = McCompat.texId(
 				MeltTapeClientMod.MOD_ID, "media_slot_" + this.slotSeq.incrementAndGet());
 		MediaSlot slot = new MediaSlot(key, texId);
 		this.slots.put(key, slot);
@@ -508,8 +509,8 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		NativeImage nativeImage = new NativeImage(frame.width(), frame.height(), false);
 		writeArgbPixels(nativeImage, frame.width(), frame.height(), frame.argbPixels());
 		releaseSlotTexture(slot, mc.getTextureManager());
-		slot.texture = new DynamicTexture(() -> "melt_tape_" + slot.key, nativeImage);
-		mc.getTextureManager().register(slot.textureId, slot.texture);
+		slot.texture = McCompat.createDynamicTexture("melt_tape_" + slot.key, nativeImage);
+		McCompat.registerTexture(mc.getTextureManager(), slot.textureId, slot.texture);
 		slot.mediaWidth = frame.width();
 		slot.mediaHeight = frame.height();
 		slot.currentFrameIndex = frame.frameIndex();
@@ -519,7 +520,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		for (int y = 0; y < height; y++) {
 			int row = y * width;
 			for (int x = 0; x < width; x++) {
-				target.setPixel(x, y, argb[row + x]);
+				McCompat.setPixelArgb(target, x, y, argb[row + x]);
 			}
 		}
 	}
@@ -549,7 +550,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 	private static void releaseSlotTexture(MediaSlot slot, TextureManager manager) {
 		if (slot.texture != null) {
 			if (manager != null) {
-				manager.release(slot.textureId);
+				McCompat.releaseTexture(manager, slot.textureId);
 			}
 			slot.texture.close();
 			slot.texture = null;

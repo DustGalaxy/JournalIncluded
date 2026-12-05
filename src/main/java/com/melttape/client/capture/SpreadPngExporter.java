@@ -1,6 +1,7 @@
 package com.melttape.client.capture;
 
 import com.melttape.MeltTapeClientMod;
+import com.melttape.client.compat.McCompat;
 import com.melttape.client.ui.media.JournalSounds;
 import com.melttape.core.media.ImageScaler;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
@@ -13,7 +14,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
 import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,7 +38,7 @@ public final class SpreadPngExporter {
 		if (client == null || guiRect == null || guiRect.width() <= 0 || guiRect.height() <= 0 || library == null) {
 			return;
 		}
-		int guiScale = Math.max(1, client.getWindow().getGuiScale());
+		int guiScale = McCompat.guiScale(client);
 		int cropX = Math.max(0, guiRect.x() * guiScale);
 		int cropY = Math.max(0, guiRect.y() * guiScale);
 		int cropW = Math.max(1, guiRect.width() * guiScale);
@@ -46,7 +46,7 @@ public final class SpreadPngExporter {
 		String safeBase = sanitizeBaseName(rawBaseName);
 
 		try {
-			Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), nativeImage -> {
+			McCompat.takeScreenshot(client, nativeImage -> {
 				try (NativeImage img = nativeImage) {
 					int srcW = img.getWidth();
 					int srcH = img.getHeight();
@@ -55,7 +55,7 @@ public final class SpreadPngExporter {
 					int w = Math.max(1, Math.min(cropW, srcW - x0));
 					int h = Math.max(1, Math.min(cropH, srcH - y0));
 
-					int[] fullAbgr = img.getPixelsABGR();
+					int[] fullAbgr = McCompat.getPixelsAbgr(img);
 					int[] croppedArgb = new int[w * h];
 					for (int row = 0; row < h; row++) {
 						int srcRow = (y0 + row) * srcW + x0;
@@ -80,7 +80,8 @@ public final class SpreadPngExporter {
 					client.execute(() -> {
 						JournalSounds.playShutter();
 						if (client.player != null) {
-							client.player.sendOverlayMessage(
+							McCompat.sendOverlayMessage(
+									client.player,
 									Component.translatable("melt_tape.toast.png_exported", fileName));
 						}
 					});

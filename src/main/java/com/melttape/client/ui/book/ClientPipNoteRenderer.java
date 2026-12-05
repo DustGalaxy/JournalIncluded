@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 
@@ -41,7 +41,7 @@ public final class ClientPipNoteRenderer {
 	}
 
 	public void render(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			int pageIndex,
 			Rect box,
@@ -63,7 +63,7 @@ public final class ClientPipNoteRenderer {
 	}
 
 	private void renderCollapsedChip(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			int pageIndex,
 			Rect box,
@@ -103,7 +103,7 @@ public final class ClientPipNoteRenderer {
 	}
 
 	private void renderExpandedBook(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			int pageIndex,
 			Rect box,
@@ -194,7 +194,7 @@ public final class ClientPipNoteRenderer {
 	}
 
 	private void renderExpandedSign(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			int pageIndex,
 			Rect box,
@@ -296,7 +296,7 @@ public final class ClientPipNoteRenderer {
 	}
 
 	private static void drawMiniBtn(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect rect,
 			String label,

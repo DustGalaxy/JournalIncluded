@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -90,7 +90,7 @@ public final class ContextMenuOverlay {
 		this.open = true;
 	}
 
-	public void render(GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY) {
+	public void render(GuiDraw graphics, Font font, int mouseX, int mouseY) {
 		if (!this.open) {
 			return;
 		}

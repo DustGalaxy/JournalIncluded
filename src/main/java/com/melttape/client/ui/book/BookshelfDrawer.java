@@ -25,7 +25,8 @@ import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -121,15 +122,12 @@ public final class BookshelfDrawer {
 	private void setSearchFocused(Screen owner, boolean focused) {
 		if (this.searchFocused != focused) {
 			this.searchFocused = focused;
-			Minecraft mc = Minecraft.getInstance();
-			if (mc != null && owner != null) {
-				mc.onTextInputFocusChange(owner, focused);
-			}
+			McCompat.setTextInputFocus(owner, focused);
 		}
 	}
 
 	public void render(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			int screenW,
 			int screenH,
@@ -348,7 +346,7 @@ public final class BookshelfDrawer {
 	}
 
 	private static void renderPeekEdgeHints(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			int x,
 			int y,
@@ -379,7 +377,7 @@ public final class BookshelfDrawer {
 	}
 
 	private static void drawBookSpine(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect base,
 			StoryCollection story,
@@ -445,14 +443,14 @@ public final class BookshelfDrawer {
 		int textW = font.width(spineTitle);
 		float cx = x + w / 2.0f;
 		float cy = bodyY + bodyH / 2.0f;
-		graphics.pose().pushMatrix();
+		graphics.pushPose();
 		try {
-			graphics.pose().rotateAbout((float) (-Math.PI / 2.0), cx, cy);
+			graphics.rotateAbout((float) (-Math.PI / 2.0), cx, cy);
 			int tx = Math.round(cx - textW / 2.0f);
 			int ty = Math.round(cy - 3.5f);
 			graphics.text(font, spineTitle, tx, ty, active ? 0xFFFFFFFF : trim, true);
 		} finally {
-			graphics.pose().popMatrix();
+			graphics.popPose();
 		}
 
 		// Outer border / active & hover highlight

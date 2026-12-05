@@ -15,7 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -58,7 +58,7 @@ public final class DeskNotesPileWidget {
 	}
 
 	public void render(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			DraftCLayout layout,
 			int screenW,
@@ -70,7 +70,7 @@ public final class DeskNotesPileWidget {
 	}
 
 	public void renderPileIcon(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			DraftCLayout layout,
 			int screenW,
@@ -127,7 +127,7 @@ public final class DeskNotesPileWidget {
 	}
 
 	public void renderPopoverOverlay(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			int screenW,
 			int screenH,
@@ -139,7 +139,7 @@ public final class DeskNotesPileWidget {
 	}
 
 	private void renderPopover(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			DeskNotesPile pile,
 			int screenW,

@@ -4,6 +4,8 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.melttape.MeltTapeClientMod;
 import com.melttape.api.StickerPackDescriptor;
+import com.melttape.client.compat.McCompat;
+import com.melttape.client.compat.McCompat.TexId;
 import com.melttape.core.storage.CustomAssetCatalog;
 import com.melttape.core.storage.CustomAssetCatalog.StickerAsset;
 import com.melttape.core.storage.CustomAssetCatalog.StickerPack;
@@ -21,7 +23,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
+//? if >=1.21.11 {
 import net.minecraft.resources.Identifier;
+//? } else {
+/*import net.minecraft.resources.ResourceLocation;*/
+//? }
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.slf4j.Logger;
@@ -76,13 +82,13 @@ public final class ClientStickerPackCatalog {
 		return this.packs;
 	}
 
-	public Identifier resolveTextureByAssetId(Path libraryRoot, String assetId, SbClipTexturePlayer player) {
+	public TexId resolveTextureByAssetId(Path libraryRoot, String assetId, SbClipTexturePlayer player) {
 		if (assetId == null || assetId.isBlank()) {
 			return null;
 		}
 		String trimmed = assetId.trim();
 		if (trimmed.startsWith("res:")) {
-			return Identifier.tryParse(trimmed.substring("res:".length()));
+			return McCompat.tryParseTexId(trimmed.substring("res:".length()));
 		}
 		ensureLoaded(libraryRoot);
 		StickerAsset asset = this.byAssetId.get(trimmed);
@@ -98,10 +104,10 @@ public final class ClientStickerPackCatalog {
 		}
 		String trimmed = assetId.trim();
 		if (trimmed.startsWith("res:")) {
-			Identifier id = Identifier.tryParse(trimmed.substring("res:".length()));
+			TexId id = McCompat.tryParseTexId(trimmed.substring("res:".length()));
 			Minecraft mc = Minecraft.getInstance();
 			if (id != null && mc != null && mc.getResourceManager() != null) {
-				Optional<Resource> res = mc.getResourceManager().getResource(id);
+				Optional<Resource> res = McCompat.getResource(mc.getResourceManager(), id);
 				if (res.isPresent()) {
 					try (InputStream in = res.get().open()) {
 						return in.readAllBytes();
@@ -133,9 +139,15 @@ public final class ClientStickerPackCatalog {
 			return List.of();
 		}
 		ResourceManager rm = mc.getResourceManager();
+		//? if >=1.21.11 {
 		Map<Identifier, Resource> resources = rm.listResources(
 				"melt_tape/stickers",
 				id -> id.getPath().toLowerCase(Locale.ROOT).endsWith(".png"));
+		//? } else {
+		/*Map<ResourceLocation, Resource> resources = rm.listResources(
+				"melt_tape/stickers",
+				id -> id.getPath().toLowerCase(Locale.ROOT).endsWith(".png"));*/
+		//? }
 		if (resources.isEmpty()) {
 			return List.of();
 		}
@@ -143,18 +155,19 @@ public final class ClientStickerPackCatalog {
 		Map<String, List<StickerAsset>> grouped = new LinkedHashMap<>();
 		Map<String, ResourcePackMeta> metas = new HashMap<>();
 
-		List<Identifier> sortedIds = resources.keySet().stream()
-				.sorted(Comparator.comparing(Identifier::toString))
+		List<TexId> sortedIds = resources.keySet().stream()
+				.map(TexId::new)
+				.sorted(Comparator.comparing(TexId::toString))
 				.toList();
 
-		for (Identifier id : sortedIds) {
-			String path = id.getPath();
+		for (TexId texId : sortedIds) {
+			String path = texId.raw().getPath();
 			if (!path.startsWith(RESOURCE_PREFIX)) {
 				continue;
 			}
 			String rel = path.substring(RESOURCE_PREFIX.length());
 			int slash = rel.indexOf('/');
-			String ns = id.getNamespace();
+			String ns = texId.raw().getNamespace();
 			String groupKey;
 			String filePart;
 			if (slash > 0 && slash < rel.length() - 1) {
@@ -162,7 +175,7 @@ public final class ClientStickerPackCatalog {
 				groupKey = "res:" + ns + ":" + packSlug;
 				filePart = rel.substring(slash + 1);
 				if (!metas.containsKey(groupKey)) {
-					Identifier metaId = Identifier.fromNamespaceAndPath(ns, RESOURCE_PREFIX + packSlug + "/pack.json");
+					TexId metaId = McCompat.texId(ns, RESOURCE_PREFIX + packSlug + "/pack.json");
 					metas.put(groupKey, readResourcePackMeta(rm, metaId));
 				}
 			} else {
@@ -182,12 +195,12 @@ public final class ClientStickerPackCatalog {
 			ResourcePackMeta groupMeta = metas.get(groupKey);
 			String displayLabel = CustomAssetCatalog.resolveStickerLabel(stem, groupMeta != null ? groupMeta.labels : null);
 			StickerAsset asset = new StickerAsset(
-					"res:" + id.toString(),
+					"res:" + texId.toString(),
 					displayLabel,
 					StickerSourceKind.RESOURCE_LOCATION,
 					null,
 					"",
-					id.toString());
+					texId.toString());
 			grouped.computeIfAbsent(groupKey, k -> new ArrayList<>()).add(asset);
 		}
 
@@ -214,8 +227,8 @@ public final class ClientStickerPackCatalog {
 		return result;
 	}
 
-	private static ResourcePackMeta readResourcePackMeta(ResourceManager rm, Identifier metaId) {
-		Optional<Resource> res = rm.getResource(metaId);
+	private static ResourcePackMeta readResourcePackMeta(ResourceManager rm, TexId metaId) {
+		Optional<Resource> res = McCompat.getResource(rm, metaId);
 		if (res.isEmpty()) {
 			return null;
 		}

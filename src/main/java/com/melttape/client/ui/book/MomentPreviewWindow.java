@@ -23,11 +23,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat.GuiDraw;
+import com.melttape.client.compat.McCompat.TexId;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 
 /**
  * Detached, draggable floating Moment preview modal window.
@@ -118,7 +117,7 @@ public final class MomentPreviewWindow {
 	}
 
 	public void render(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			int screenW,
 			int screenH,
@@ -162,27 +161,27 @@ public final class MomentPreviewWindow {
 			float lift = this.dragSpring.liftProgress();
 			float scale = (0.93f + 0.07f * openEased) * (1.0f + 0.015f * lift);
 			float tiltRad = (float) Math.toRadians(this.dragSpring.tiltDeg());
-			graphics.pose().pushMatrix();
-			graphics.pose().translate(cx, cy - 2.0f * lift);
+			graphics.pushPose();
+			graphics.translate(cx, cy - 2.0f * lift);
 			if (Math.abs(tiltRad) > 0.0005f) {
-				graphics.pose().rotate(tiltRad);
+				graphics.rotate(tiltRad);
 			}
 			if (Math.abs(scale - 1.0f) > 0.0005f) {
-				graphics.pose().scale(scale, scale);
+				graphics.scale(scale, scale);
 			}
-			graphics.pose().translate(-cx, -cy);
+			graphics.translate(-cx, -cy);
 		}
 		try {
 			renderWindowContents(graphics, font, controller, player, mediaH, mouseX, mouseY);
 		} finally {
 			if (animate) {
-				graphics.pose().popMatrix();
+				graphics.popPose();
 			}
 		}
 	}
 
 	private void renderWindowContents(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			AlbumSessionController controller,
 			SbClipTexturePlayer player,
@@ -275,7 +274,7 @@ public final class MomentPreviewWindow {
 				0.0, 0.0, 1.0, 1.0, 0.0f, 1, "clean",
 				Map.of("entryId", entry.id, "media", entry.mediaFileName));
 		this.activeMediaKey = SbClipTexturePlayer.mediaKey(entry, previewWidget);
-		Identifier texId = player.textureIdFor(controller.library(), entry, previewWidget);
+		TexId texId = player.textureIdFor(controller.library(), entry, previewWidget);
 		if (texId == null) {
 			texId = player.thumbTextureIdFor(controller.library(), entry);
 		}
@@ -285,8 +284,7 @@ public final class MomentPreviewWindow {
 			int srcH = player.mediaHeight(this.activeMediaKey) > 0
 					? player.mediaHeight(this.activeMediaKey) : Math.max(9, entry.height);
 			Rect fit = fitAspect(mx + 1, my + 1, mw - 2, mediaH - 2, srcW, srcH);
-			graphics.blit(RenderPipelines.GUI_TEXTURED, texId, fit.x(), fit.y(), 0.0f, 0.0f,
-					fit.width(), fit.height(), fit.width(), fit.height());
+			graphics.blit(texId, fit.x(), fit.y(), fit.width(), fit.height());
 		} else {
 			SlateTheme.drawCenteredText(graphics, font, "No Media",
 					mx + mw / 2, my + mediaH / 2 - 4, SlateTheme.TEXT_MUTED);

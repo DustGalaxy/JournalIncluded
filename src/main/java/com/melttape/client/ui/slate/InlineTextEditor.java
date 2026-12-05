@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -96,10 +96,7 @@ public final class InlineTextEditor {
 	}
 
 	private static void setSdlTextInputFocus(Screen owner, boolean focused) {
-		Minecraft mc = Minecraft.getInstance();
-		if (mc != null && owner != null) {
-			mc.onTextInputFocusChange(owner, focused);
-		}
+		McCompat.setTextInputFocus(owner, focused);
 	}
 
 	private void commit() {
@@ -111,7 +108,7 @@ public final class InlineTextEditor {
 		}
 	}
 
-	public void render(GuiGraphicsExtractor graphics, Font font, int screenW, int screenH, int mouseX, int mouseY) {
+	public void render(GuiDraw graphics, Font font, int screenW, int screenH, int mouseX, int mouseY) {
 		if (!this.active) {
 			return;
 		}
@@ -122,7 +119,7 @@ public final class InlineTextEditor {
 		}
 	}
 
-	private void renderInPlace(GuiGraphicsExtractor graphics, Font font, int screenW, int screenH) {
+	private void renderInPlace(GuiDraw graphics, Font font, int screenW, int screenH) {
 		int w = Math.max(76, Math.min(screenW - 12, this.anchorRect.width()));
 		int h = Math.max(this.multiline ? 38 : 16, Math.min(screenH - 12, this.anchorRect.height()));
 		int x = Math.max(6, Math.min(screenW - w - 6, this.anchorRect.x()));
@@ -177,7 +174,7 @@ public final class InlineTextEditor {
 		}
 	}
 
-	private void renderModal(GuiGraphicsExtractor graphics, Font font, int screenW, int screenH, int mouseX, int mouseY) {
+	private void renderModal(GuiDraw graphics, Font font, int screenW, int screenH, int mouseX, int mouseY) {
 		graphics.fill(0, 0, screenW, screenH, 0x88000000);
 
 		int cardW = Math.min(260, Math.max(160, screenW - 24));
@@ -271,13 +268,12 @@ public final class InlineTextEditor {
 		return true;
 	}
 
-	public boolean keyPressed(KeyEvent event) {
+	public boolean keyPressed(int keyCode, int modifiers) {
 		if (!this.active) {
 			return false;
 		}
-		int keyCode = event.key();
-		boolean shift = (event.modifiers() & 1) != 0;
-		boolean ctrl = (event.modifiers() & 2) != 0;
+		boolean shift = (modifiers & 1) != 0;
+		boolean ctrl = (modifiers & 2) != 0;
 
 		if (keyCode == InputConstants.KEY_ESCAPE) {
 			close();

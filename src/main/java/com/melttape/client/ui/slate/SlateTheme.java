@@ -6,7 +6,7 @@ import com.melttape.core.scrapbook.BookLayoutCalculator;
 import com.melttape.core.scrapbook.PaperStyle;
 import java.util.Objects;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -88,19 +88,19 @@ public final class SlateTheme {
 		PAGE_EDGE_2 = next.pageEdge2();
 	}
 
-	public static void drawText(GuiGraphicsExtractor graphics, Font font, String text, int x, int y, int color) {
+	public static void drawText(GuiDraw graphics, Font font, String text, int x, int y, int color) {
 		graphics.text(font, text, x, y, color, TEXT_SHADOW);
 	}
 
-	public static void drawText(GuiGraphicsExtractor graphics, Font font, Component text, int x, int y, int color) {
+	public static void drawText(GuiDraw graphics, Font font, Component text, int x, int y, int color) {
 		graphics.text(font, text, x, y, color, TEXT_SHADOW);
 	}
 
-	public static void drawCenteredText(GuiGraphicsExtractor graphics, Font font, String text, int centerX, int y, int color) {
+	public static void drawCenteredText(GuiDraw graphics, Font font, String text, int centerX, int y, int color) {
 		graphics.text(font, text, centerX - font.width(text) / 2, y, color, TEXT_SHADOW);
 	}
 
-	public static void drawCenteredText(GuiGraphicsExtractor graphics, Font font, Component text, int centerX, int y, int color) {
+	public static void drawCenteredText(GuiDraw graphics, Font font, Component text, int centerX, int y, int color) {
 		graphics.text(font, text, centerX - font.width(text) / 2, y, color, TEXT_SHADOW);
 	}
 
@@ -109,7 +109,7 @@ public final class SlateTheme {
 	 * rather than the outer UI chrome theme.
 	 */
 	public static void drawPaperText(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			String text,
 			int x,
@@ -121,7 +121,7 @@ public final class SlateTheme {
 	}
 
 	public static void drawPaperText(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Component text,
 			int x,
@@ -137,13 +137,13 @@ public final class SlateTheme {
 		return (rgbOrArgb & 0x00FFFFFF) | (clamped << 24);
 	}
 
-	public static void drawCard(GuiGraphicsExtractor graphics, int x, int y, int width, int height, int bgColor, int borderColor) {
+	public static void drawCard(GuiDraw graphics, int x, int y, int width, int height, int bgColor, int borderColor) {
 		graphics.fill(x, y, x + width, y + height, bgColor);
 		graphics.outline(x, y, width, height, borderColor);
 	}
 
 	public static void drawGlassCard(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			int x,
 			int y,
 			int width,
@@ -154,14 +154,14 @@ public final class SlateTheme {
 		drawCard(graphics, x, y, width, height, withAlpha(baseColor, alpha), borderColor);
 	}
 
-	public static void drawPanel(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
+	public static void drawPanel(GuiDraw graphics, int x, int y, int width, int height) {
 		drawCard(graphics, x, y, width, height, PANEL_BG, BORDER_SUBTLE);
 		if (width > 4 && height > 4) {
 			graphics.fill(x + 1, y + 1, x + width - 1, y + 2, (ACCENT_CYAN & 0x00FFFFFF) | 0x88000000);
 		}
 	}
 
-	public static void drawThemeSwatch(GuiGraphicsExtractor graphics, int x, int y, int size, UiTheme theme) {
+	public static void drawThemeSwatch(GuiDraw graphics, int x, int y, int size, UiTheme theme) {
 		int half = Math.max(1, size / 2);
 		graphics.fill(x, y, x + half, y + size, theme.panelBg() | 0xFF000000);
 		graphics.fill(x + half, y, x + size, y + size, theme.accentPrimary() | 0xFF000000);
@@ -169,7 +169,7 @@ public final class SlateTheme {
 	}
 
 	public static void drawScrollbar(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			int x,
 			int y,
 			int height,
@@ -190,7 +190,7 @@ public final class SlateTheme {
 	 * Renders the physical hardcover 2-page book using decoupled {@link BookCoverStyle} and {@link PaperStyle}.
 	 */
 	public static void drawPhysicalBook(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			BookLayoutCalculator.DraftCLayout layout,
 			BookCoverStyle coverStyle,
 			PaperStyle paperStyle) {
@@ -202,7 +202,7 @@ public final class SlateTheme {
 	 * striated page edges, 3D curved spine gutter shading, subtle paper grain, and a silk ribbon bookmark.
 	 */
 	public static void drawPhysicalBook(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			BookLayoutCalculator.DraftCLayout layout,
 			BookCoverStyle coverStyle,
 			PaperStyle paperStyle,
@@ -307,7 +307,7 @@ public final class SlateTheme {
 	}
 
 	private static void drawCurvedPageGutter(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			BookLayoutCalculator.Rect left,
 			BookLayoutCalculator.Rect right,
 			boolean isLightPaper) {
@@ -341,7 +341,7 @@ public final class SlateTheme {
 		}
 	}
 
-	private static void drawPaperGrain(GuiGraphicsExtractor graphics, BookLayoutCalculator.Rect page, int borderColor) {
+	private static void drawPaperGrain(GuiDraw graphics, BookLayoutCalculator.Rect page, int borderColor) {
 		int speckDark = withAlpha(borderColor, 0x12);
 		int speckLight = 0x0EFFFFFF;
 		for (int py = page.y() + 7; py < page.bottom() - 6; py += 11) {
@@ -357,7 +357,7 @@ public final class SlateTheme {
 	}
 
 	private static void drawSilkBookmarkRibbon(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			int centerX,
 			int topY,
 			int ribbonColor) {
@@ -376,7 +376,7 @@ public final class SlateTheme {
 	}
 
 	private static void drawPaperPattern(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			BookLayoutCalculator.Rect page,
 			PaperStyle.Pattern pattern,
 			int patternColor) {
@@ -411,7 +411,7 @@ public final class SlateTheme {
 	}
 
 	public static void drawDot(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			int cx,
 			int cy,
 			int diameter,
@@ -431,7 +431,7 @@ public final class SlateTheme {
 	}
 
 	public static void drawLine(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			int x0,
 			int y0,
 			int x1,

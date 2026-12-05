@@ -7,7 +7,9 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
+//? if >=26.1 {
 import net.minecraft.world.level.block.entity.SignTextSlot;
+//? }
 import net.minecraft.world.level.block.state.properties.WoodType;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -29,9 +31,15 @@ public abstract class AbstractSignEditScreenMixin extends Screen {
 	@Final
 	private String[] messages;
 
+	//? if >=26.1 {
 	@Shadow
 	@Final
 	private SignTextSlot slot;
+	//? } else {
+	/*@Shadow
+	@Final
+	private boolean isFrontText;*/
+	//? }
 
 	@Shadow
 	@Final
@@ -48,8 +56,15 @@ public abstract class AbstractSignEditScreenMixin extends Screen {
 		int y = this.height / 4 + 168;
 		this.addRenderableWidget(Button.builder(
 				Component.translatable("melt_tape.button.save_to_desk_pile"),
-				btn -> VanillaNoteBridge.captureFromSignEdit(
-						this.sign, this.messages, this.slot, this.woodType, Minecraft.getInstance()))
+				btn -> {
+					//? if >=26.1 {
+					boolean front = this.slot == SignTextSlot.FRONT;
+					//? } else {
+					/*boolean front = this.isFrontText;*/
+					//? }
+					VanillaNoteBridge.captureFromSignEdit(
+							this.sign, this.messages, front, this.woodType, Minecraft.getInstance());
+				})
 				.bounds(x, y, btnW, 20)
 				.build());
 	}

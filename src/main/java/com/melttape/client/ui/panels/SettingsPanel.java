@@ -19,7 +19,7 @@ import com.melttape.core.scrapbook.BookLayoutCalculator.DraftCLayout;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.scrapbook.PaperStyle;
 import com.melttape.core.storage.WorldSource;
-import com.mojang.blaze3d.Blaze3D;
+import com.melttape.client.compat.McCompat;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.io.IOException;
 import java.net.URI;
@@ -28,7 +28,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -76,7 +76,7 @@ public final class SettingsPanel {
 	}
 
 	public void render(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			DraftCLayout layout,
 			AlbumSessionController controller,
@@ -511,7 +511,7 @@ public final class SettingsPanel {
 			try {
 				Path binDir = controller.library().rootDir().resolve("bin");
 				Files.createDirectories(binDir);
-				Blaze3D.openPath(binDir);
+				McCompat.openPath(binDir);
 			} catch (IOException ignored) {
 				// Ignore OS explorer launch failure
 			}
@@ -525,7 +525,7 @@ public final class SettingsPanel {
 				try {
 					Path binDir = controller.library().rootDir().resolve("bin");
 					Files.createDirectories(binDir);
-					Blaze3D.openPath(binDir);
+					McCompat.openPath(binDir);
 				} catch (IOException ignored) {
 					// Ignore OS explorer launch failure
 				}
@@ -540,7 +540,7 @@ public final class SettingsPanel {
 	}
 
 	private static void drawInkCheck(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect rect,
 			Component label,
@@ -559,7 +559,7 @@ public final class SettingsPanel {
 		SlateTheme.drawPaperText(graphics, font, txt, rect.x() + 17, rect.y() + 2, textColor, paper);
 	}
 
-	private static void drawHeaderRule(GuiGraphicsExtractor graphics, Rect pageRect, PaperStyle paper) {
+	private static void drawHeaderRule(GuiDraw graphics, Rect pageRect, PaperStyle paper) {
 		int ruleY = pageRect.y() + 16;
 		int ruleColor = SlateTheme.withAlpha(paper.borderColor(), 0x88);
 		int leftX = pageRect.x() + 8;
@@ -573,7 +573,7 @@ public final class SettingsPanel {
 	}
 
 	private static void drawInkChip(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect rect,
 			String text,
@@ -592,7 +592,7 @@ public final class SettingsPanel {
 	}
 
 	private static void drawInkRowBtn(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			Font font,
 			Rect rect,
 			Component label,

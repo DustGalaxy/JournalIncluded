@@ -1,11 +1,12 @@
 package com.melttape.client.capture;
 
 import com.melttape.MeltTapeClientMod;
+import com.melttape.client.compat.McCompat;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import com.melttape.config.MeltTapeConfig;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -17,11 +18,11 @@ public final class SpyglassViewfinderHud {
 	}
 
 	public static void render(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			KeyMapping photoKey,
 			KeyMapping clipKey) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc == null || mc.player == null || mc.level == null || mc.gui.screen() != null) {
+		if (mc == null || mc.player == null || mc.level == null || McCompat.currentScreen(mc) != null) {
 			return;
 		}
 		MeltTapeConfig cfg = MeltTapeClientMod.configManager().config();

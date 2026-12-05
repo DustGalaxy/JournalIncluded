@@ -4,7 +4,7 @@ import com.melttape.client.ui.media.JournalSounds;
 import com.melttape.core.scrapbook.BookLayoutCalculator.DraftCLayout;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.scrapbook.PaperStyle;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.melttape.client.compat.McCompat.GuiDraw;
 
 /**
  * High-refresh-rate (nanoTime) 3D-projected page-turn animation across the open 2-page spread.
@@ -39,7 +39,7 @@ public final class PageFlipAnimator {
 		}
 	}
 
-	public void render(GuiGraphicsExtractor graphics, DraftCLayout layout, PaperStyle paper) {
+	public void render(GuiDraw graphics, DraftCLayout layout, PaperStyle paper) {
 		if (!this.active || layout == null) {
 			return;
 		}
@@ -149,7 +149,7 @@ public final class PageFlipAnimator {
 	}
 
 	private static void drawHorizontalGradient(
-			GuiGraphicsExtractor graphics,
+			GuiDraw graphics,
 			int x0,
 			int x1,
 			int y0,

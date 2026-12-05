@@ -21,8 +21,7 @@ import java.util.Map;
 import net.minecraft.advancements.AdvancementNode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.input.KeyEvent;
+import com.melttape.client.compat.McCompat.GuiDraw;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 
@@ -95,8 +94,13 @@ public final class AdvancementFilterOverlay {
 
 		Minecraft mc = Minecraft.getInstance();
 		ClientPacketListener conn = mc != null ? mc.getConnection() : null;
-		if (conn != null && conn.getAdvancements() != null && conn.getAdvancements().tree() != null) {
-			for (AdvancementNode node : conn.getAdvancements().tree().nodes()) {
+		//? if >=26.1 {
+		var tree = conn != null && conn.getAdvancements() != null ? conn.getAdvancements().tree() : null;
+		//? } else {
+		/*var tree = conn != null && conn.getAdvancements() != null ? conn.getAdvancements().getTree() : null;*/
+		//? }
+		if (tree != null) {
+			for (AdvancementNode node : tree.nodes()) {
 				AdvancementInfo info = ClientCaptureController.toAdvancementInfo(node);
 				if (!info.hasDisplay() || AdvancementTriggerFilter.isRecipeAdvancement(info.id())) {
 					continue;
@@ -125,7 +129,7 @@ public final class AdvancementFilterOverlay {
 		}
 	}
 
-	public void render(GuiGraphicsExtractor graphics, Font font, int screenW, int screenH, int mouseX, int mouseY) {
+	public void render(GuiDraw graphics, Font font, int screenW, int screenH, int mouseX, int mouseY) {
 		if (!this.open) {
 			return;
 		}
@@ -237,7 +241,7 @@ public final class AdvancementFilterOverlay {
 				this.doneBtn.x() + doneW / 2, this.doneBtn.y() + 4, SlateTheme.TEXT_PRIMARY);
 	}
 
-	private void renderGroupList(GuiGraphicsExtractor graphics, Font font, MeltTapeConfig cfg, int mouseX, int mouseY) {
+	private void renderGroupList(GuiDraw graphics, Font font, MeltTapeConfig cfg, int mouseX, int mouseY) {
 		Rect r = this.groupListRect;
 		SlateTheme.drawCard(graphics, r.x(), r.y(), r.width(), r.height(), SlateTheme.SURFACE_BG, SlateTheme.BORDER_SUBTLE);
 		this.groupHits.clear();
@@ -281,7 +285,7 @@ public final class AdvancementFilterOverlay {
 		graphics.disableScissor();
 	}
 
-	private void renderItemList(GuiGraphicsExtractor graphics, Font font, MeltTapeConfig cfg, int mouseX, int mouseY) {
+	private void renderItemList(GuiDraw graphics, Font font, MeltTapeConfig cfg, int mouseX, int mouseY) {
 		Rect r = this.itemListRect;
 		SlateTheme.drawCard(graphics, r.x(), r.y(), r.width(), r.height(), SlateTheme.SURFACE_BG, SlateTheme.BORDER_SUBTLE);
 		this.itemHits.clear();
@@ -442,11 +446,10 @@ public final class AdvancementFilterOverlay {
 		return true;
 	}
 
-	public boolean keyPressed(KeyEvent event) {
+	public boolean keyPressed(int key) {
 		if (!this.open) {
 			return false;
 		}
-		int key = event.key();
 		if (key == InputConstants.KEY_ESCAPE) {
 			close();
 			return true;
