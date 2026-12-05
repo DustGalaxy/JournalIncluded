@@ -20,4 +20,10 @@ public interface MeltTapeAddonRegistrar {
 
 	default void registerCardBackSectionProvider(CardBackSectionProvider provider) {
 	}
+
+	default void registerCaptureMetadataContributor(CaptureMetadataContributor contributor) {
+	}
+
+	default void registerPageContextAction(PageContextActionContributor action) {
+	}
 }

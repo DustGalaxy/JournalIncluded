@@ -25,7 +25,9 @@ public final class MeltTapeAddonRegistry {
 			int exporterCount,
 			int stickerPackCount,
 			int badgeStyleCount,
-			int cardBackSectionCount) {
+			int cardBackSectionCount,
+			int captureMetadataCount,
+			int pageActionCount) {
 	}
 
 	private record AddonOwnership(
@@ -34,7 +36,9 @@ public final class MeltTapeAddonRegistry {
 			Set<String> exporterIds,
 			Set<String> stickerPackIds,
 			Set<String> badgeStyleIds,
-			Set<String> cardBackSectionIds) {
+			Set<String> cardBackSectionIds,
+			Set<String> captureMetadataIds,
+			Set<String> pageActionIds) {
 	}
 
 	private final Map<String, MeltTapeAddon> addons = new LinkedHashMap<>();
@@ -46,6 +50,8 @@ public final class MeltTapeAddonRegistry {
 	private final Map<String, StickerPackDescriptor> stickerPacks = new LinkedHashMap<>();
 	private final Map<String, ItemBadgeStyle> itemBadgeStyles = new LinkedHashMap<>();
 	private final Map<String, CardBackSectionProvider> cardBackProviders = new LinkedHashMap<>();
+	private final Map<String, CaptureMetadataContributor> captureMetadataContributors = new LinkedHashMap<>();
+	private final Map<String, PageContextActionContributor> pageContextActions = new LinkedHashMap<>();
 
 	public MeltTapeAddonRegistry() {
 		registerBuiltInWidgetTypes();
@@ -84,6 +90,8 @@ public final class MeltTapeAddonRegistry {
 		Map<String, StickerPackDescriptor> stagedStickerPacks = new LinkedHashMap<>();
 		Map<String, ItemBadgeStyle> stagedBadgeStyles = new LinkedHashMap<>();
 		Map<String, CardBackSectionProvider> stagedCardBackProviders = new LinkedHashMap<>();
+		Map<String, CaptureMetadataContributor> stagedCaptureMeta = new LinkedHashMap<>();
+		Map<String, PageContextActionContributor> stagedPageActions = new LinkedHashMap<>();
 
 		MeltTapeAddonRegistrar registrar = new MeltTapeAddonRegistrar() {
 			@Override
@@ -160,6 +168,30 @@ public final class MeltTapeAddonRegistry {
 				}
 				stagedCardBackProviders.put(id, provider);
 			}
+
+			@Override
+			public void registerCaptureMetadataContributor(CaptureMetadataContributor contributor) {
+				if (contributor == null) {
+					throw new IllegalArgumentException("CaptureMetadataContributor must not be null");
+				}
+				String id = requireNonBlank(contributor.contributorId(), "contributorId");
+				if (captureMetadataContributors.containsKey(id) || stagedCaptureMeta.containsKey(id)) {
+					throw new IllegalArgumentException("Duplicate capture metadata contributorId: " + id);
+				}
+				stagedCaptureMeta.put(id, contributor);
+			}
+
+			@Override
+			public void registerPageContextAction(PageContextActionContributor action) {
+				if (action == null) {
+					throw new IllegalArgumentException("PageContextActionContributor must not be null");
+				}
+				String id = requireNonBlank(action.actionId(), "actionId");
+				if (pageContextActions.containsKey(id) || stagedPageActions.containsKey(id)) {
+					throw new IllegalArgumentException("Duplicate page context actionId: " + id);
+				}
+				stagedPageActions.put(id, action);
+			}
 		};
 
 		addon.onRegister(registrar);
@@ -171,13 +203,17 @@ public final class MeltTapeAddonRegistry {
 				Set.copyOf(stagedExporters.keySet()),
 				Set.copyOf(stagedStickerPacks.keySet()),
 				Set.copyOf(stagedBadgeStyles.keySet()),
-				Set.copyOf(stagedCardBackProviders.keySet())));
+				Set.copyOf(stagedCardBackProviders.keySet()),
+				Set.copyOf(stagedCaptureMeta.keySet()),
+				Set.copyOf(stagedPageActions.keySet())));
 		this.widgetTypes.putAll(stagedWidgets);
 		this.timelineFilters.putAll(stagedFilters);
 		this.exporters.putAll(stagedExporters);
 		this.stickerPacks.putAll(stagedStickerPacks);
 		this.itemBadgeStyles.putAll(stagedBadgeStyles);
 		this.cardBackProviders.putAll(stagedCardBackProviders);
+		this.captureMetadataContributors.putAll(stagedCaptureMeta);
+		this.pageContextActions.putAll(stagedPageActions);
 	}
 
 	private void registerWidgetTypeInternal(WidgetTypeDescriptor descriptor) {
@@ -247,7 +283,9 @@ public final class MeltTapeAddonRegistry {
 					own != null ? own.exporterIds().size() : 0,
 					own != null ? own.stickerPackIds().size() : 0,
 					own != null ? own.badgeStyleIds().size() : 0,
-					own != null ? own.cardBackSectionIds().size() : 0));
+					own != null ? own.cardBackSectionIds().size() : 0,
+					own != null ? own.captureMetadataIds().size() : 0,
+					own != null ? own.pageActionIds().size() : 0));
 		}
 		return Collections.unmodifiableList(list);
 	}
@@ -274,6 +312,14 @@ public final class MeltTapeAddonRegistry {
 
 	private boolean isCardBackSectionEnabled(String sectionId) {
 		return isComponentEnabled(sectionId, AddonOwnership::cardBackSectionIds);
+	}
+
+	private boolean isCaptureMetadataEnabled(String contributorId) {
+		return isComponentEnabled(contributorId, AddonOwnership::captureMetadataIds);
+	}
+
+	private boolean isPageActionEnabled(String actionId) {
+		return isComponentEnabled(actionId, AddonOwnership::pageActionIds);
 	}
 
 	private boolean isComponentEnabled(
@@ -364,6 +410,26 @@ public final class MeltTapeAddonRegistry {
 			}
 		}
 		list.sort(Comparator.comparingInt(CardBackSectionProvider::order));
+		return Collections.unmodifiableList(list);
+	}
+
+	public synchronized List<CaptureMetadataContributor> captureMetadataContributors() {
+		List<CaptureMetadataContributor> list = new ArrayList<>();
+		for (CaptureMetadataContributor c : this.captureMetadataContributors.values()) {
+			if (isCaptureMetadataEnabled(c.contributorId())) {
+				list.add(c);
+			}
+		}
+		return Collections.unmodifiableList(list);
+	}
+
+	public synchronized List<PageContextActionContributor> pageContextActions() {
+		List<PageContextActionContributor> list = new ArrayList<>();
+		for (PageContextActionContributor a : this.pageContextActions.values()) {
+			if (isPageActionEnabled(a.actionId())) {
+				list.add(a);
+			}
+		}
 		return Collections.unmodifiableList(list);
 	}
 

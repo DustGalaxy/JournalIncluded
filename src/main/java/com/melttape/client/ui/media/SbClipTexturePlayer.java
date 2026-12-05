@@ -8,6 +8,7 @@ import com.melttape.core.media.VideoFrame;
 import com.melttape.core.scrapbook.CanvasWidget;
 import com.melttape.core.storage.CrossInstanceLibrary;
 import com.melttape.core.storage.CustomAssetCatalog;
+import com.melttape.core.storage.EmbeddedAssetPool;
 import com.melttape.core.storage.EntryKind;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -91,6 +92,12 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		String targetEntryId = widget != null && widget.properties != null
 				? widget.properties.getOrDefault("entryId", "")
 				: "";
+		if (targetEntryId.isBlank() && widget != null && widget.properties != null) {
+			String embeddedHash = widget.properties.getOrDefault("embeddedHash", "").trim();
+			if (!embeddedHash.isEmpty()) {
+				return "embedded:" + embeddedHash;
+			}
+		}
 		if (targetEntryId.isBlank() && entry != null && entry.id != null) {
 			targetEntryId = entry.id;
 		}
@@ -369,6 +376,16 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		this.slots.put(key, slot);
 
 		try {
+			if (key.startsWith("embedded:")) {
+				String hash = key.substring("embedded:".length());
+				if (EmbeddedAssetPool.isValidHash(hash)) {
+					Path embPath = library.embeddedPool().pathForHash(hash);
+					if (Files.isRegularFile(embPath)) {
+						requestStaticImageDecode(slot, embPath);
+					}
+				}
+				return slot;
+			}
 			String targetEntryId = widget != null && widget.properties != null
 					? widget.properties.getOrDefault("entryId", "")
 					: "";

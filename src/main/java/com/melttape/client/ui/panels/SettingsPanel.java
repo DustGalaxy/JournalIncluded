@@ -671,7 +671,8 @@ public final class SettingsPanel {
 
 	private static String formatAddonCounts(AddonSummary addon) {
 		int total = addon.widgetCount() + addon.filterCount() + addon.exporterCount()
-				+ addon.stickerPackCount() + addon.badgeStyleCount() + addon.cardBackSectionCount();
+				+ addon.stickerPackCount() + addon.badgeStyleCount() + addon.cardBackSectionCount()
+				+ addon.captureMetadataCount() + addon.pageActionCount();
 		return Component.translatable("melt_tape.settings.addons.components", total).getString();
 	}
 

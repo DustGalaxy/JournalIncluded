@@ -562,9 +562,17 @@ public final class ClientCaptureController {
 		String playerName = client.player != null ? client.player.getName().getString() : "";
 		java.util.Map<String, String> armorSnap = ClientArmorBadgeRenderer.capturePlayerArmorSnapshot(client);
 		List<NearbyPlayer> nearbyPlayers = captureNearbyPlayers(client);
+		java.util.Map<String, String> extraFields = new java.util.LinkedHashMap<>();
+		for (var contributor : MeltTapeClientMod.addonRegistry().captureMetadataContributors()) {
+			try {
+				contributor.populateExtraFields(extraFields);
+			} catch (RuntimeException ex) {
+				LOGGER.warn("CaptureMetadataContributor {} failed", contributor.contributorId(), ex);
+			}
+		}
 		return new CaptureSessionCoordinator.CaptureContext(
 				world, dimension, biome, world.displayName(), extraTags,
-				instanceInfo[0], instanceInfo[1], exactTitle, playerName, armorSnap, nearbyPlayers);
+				instanceInfo[0], instanceInfo[1], exactTitle, playerName, armorSnap, nearbyPlayers, extraFields);
 	}
 
 	private static List<NearbyPlayer> captureNearbyPlayers(Minecraft client) {

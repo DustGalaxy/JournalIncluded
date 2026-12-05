@@ -2904,6 +2904,22 @@ public final class BookCanvasPanel {
 			this.stickerPickerOpen = true;
 		}));
 
+		for (var action : MeltTapeClientMod.addonRegistry().pageContextActions()) {
+			try {
+				if (action.isAvailable(controller, pageIndex)) {
+					Component label = Component.translatable(action.labelTranslationKey());
+					Runnable run = () -> action.execute(controller, pageIndex, nx, ny);
+					if (action.accentColor() != 0) {
+						items.add(MenuItem.colored(label, action.accentColor(), run));
+					} else {
+						items.add(MenuItem.item(label, run));
+					}
+				}
+			} catch (RuntimeException ex) {
+				LOGGER.warn("PageContextActionContributor {} failed", action.actionId(), ex);
+			}
+		}
+
 		// Paste moments from filtered timeline onto this Story Book page
 		List<ScrapbookEntryMetadata> candidates = controller.filteredEntries().isEmpty()
 				? controller.allEntries() : controller.filteredEntries();

@@ -55,7 +55,8 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 			String exactTitle,
 			String playerName,
 			Map<String, String> armorSnapshot,
-			List<NearbyPlayer> nearbyPlayers) {
+			List<NearbyPlayer> nearbyPlayers,
+			Map<String, String> extraFields) {
 
 		public CaptureContext {
 			world = world != null ? world : new WorldSource("unknown", "Unknown World", false, "");
@@ -69,6 +70,23 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 			playerName = playerName == null ? "" : playerName.trim();
 			armorSnapshot = armorSnapshot == null ? Map.of() : Map.copyOf(armorSnapshot);
 			nearbyPlayers = nearbyPlayers == null ? List.of() : List.copyOf(nearbyPlayers);
+			extraFields = extraFields == null ? Map.of() : Map.copyOf(extraFields);
+		}
+
+		public CaptureContext(
+				WorldSource world,
+				String dimension,
+				String biome,
+				String titlePrefix,
+				List<String> tags,
+				String instanceId,
+				String instanceName,
+				String exactTitle,
+				String playerName,
+				Map<String, String> armorSnapshot,
+				List<NearbyPlayer> nearbyPlayers) {
+			this(world, dimension, biome, titlePrefix, tags, instanceId, instanceName,
+					exactTitle, playerName, armorSnapshot, nearbyPlayers, Map.of());
 		}
 
 		public CaptureContext(
@@ -83,7 +101,7 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 				String playerName,
 				Map<String, String> armorSnapshot) {
 			this(world, dimension, biome, titlePrefix, tags, instanceId, instanceName,
-					exactTitle, playerName, armorSnapshot, List.of());
+					exactTitle, playerName, armorSnapshot, List.of(), Map.of());
 		}
 
 		public CaptureContext(WorldSource world, String dimension, String biome, String titlePrefix) {
@@ -519,6 +537,9 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 		meta.playerName = ctx.playerName();
 		meta.armorSnapshot = new java.util.LinkedHashMap<>(ctx.armorSnapshot());
 		meta.nearbyPlayers = new ArrayList<>(ctx.nearbyPlayers());
+		if (ctx.extraFields() != null && !ctx.extraFields().isEmpty()) {
+			meta.extraFields = new java.util.LinkedHashMap<>(ctx.extraFields());
+		}
 		meta.sanitize();
 		return meta;
 	}
