@@ -506,7 +506,7 @@ public final class ClientCaptureController {
 			return;
 		}
 
-		CaptureSessionCoordinator.CaptureContext context = buildContext(client);
+		CaptureSessionCoordinator.CaptureContext context = takePhoto ? buildContext(client) : null;
 		try {
 			McCompat.takeScreenshot(client, nativeImage -> {
 				try (NativeImage img = nativeImage) {
@@ -519,7 +519,7 @@ public final class ClientCaptureController {
 										client.execute(() -> notifyPhotoSaved(client)));
 					} else {
 						this.coordinator.submitRawFrameForBuffer(
-								abgr, width, height, nowMs, cfg, context, saved ->
+								abgr, width, height, nowMs, cfg, null, saved ->
 										client.execute(() -> notifyClipSaved(client, saved, null)));
 					}
 				} finally {

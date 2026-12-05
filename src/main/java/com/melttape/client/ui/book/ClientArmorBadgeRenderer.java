@@ -32,6 +32,14 @@ import net.minecraft.world.item.ItemDisplayContext;
  * 3D character figure wearing that moment's exact loadout on hover or click.
  */
 public final class ClientArmorBadgeRenderer {
+	private static final int MAX_CACHED_ITEMS = 256;
+	private static final Map<String, ItemStack> DECODED_ITEM_CACHE = new LinkedHashMap<>(64, 0.75f, true) {
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<String, ItemStack> eldest) {
+			return size() > MAX_CACHED_ITEMS;
+		}
+	};
+
 	private boolean pinned = false;
 	private Rect badgeRect = new Rect(0, 0, 0, 0);
 
@@ -237,7 +245,15 @@ public final class ClientArmorBadgeRenderer {
 		if (json == null || json.isBlank()) {
 			return ItemStack.EMPTY;
 		}
-		return ClientItemBadgeRenderer.decodeItemStackJson(mc, json).orElse(ItemStack.EMPTY);
+		ItemStack cached = DECODED_ITEM_CACHE.get(json);
+		if (cached != null) {
+			return cached;
+		}
+		ItemStack decoded = ClientItemBadgeRenderer.decodeItemStackJson(mc, json).orElse(ItemStack.EMPTY);
+		if (!decoded.isEmpty()) {
+			DECODED_ITEM_CACHE.put(json, decoded);
+		}
+		return decoded;
 	}
 
 	//? if >=1.21.11 {

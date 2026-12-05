@@ -44,4 +44,22 @@ class ImageScalerTest {
 		byte[] thumb = ImageScaler.encodeThumbnailPng(argb, 32, 24, 16, 16);
 		assertEquals((byte) 0x89, thumb[0]);
 	}
+
+	@Test
+	void convertsAbgrInPlaceAndReusesThreadLocalJpegEncoderAcrossSizes() throws Exception {
+		int[] abgr = new int[] {0xFF332211, 0xCC665544, 0xFF102030, 0xFFABCDEF};
+		int[] expected = ImageScaler.abgrToArgb(abgr);
+		int[] inPlace = ImageScaler.abgrToArgbInPlace(abgr);
+		assertEquals(abgr, inPlace);
+		org.junit.jupiter.api.Assertions.assertArrayEquals(expected, inPlace);
+
+		int[] frameA = new int[32 * 24];
+		int[] frameB = new int[48 * 32];
+		byte[] jpegA = ImageScaler.encodeJpeg(frameA, 32, 24, 0.80f);
+		byte[] jpegB = ImageScaler.encodeJpeg(frameB, 48, 32, 0.85f);
+		assertEquals((byte) 0xFF, jpegA[0]);
+		assertEquals((byte) 0xD8, jpegA[1]);
+		assertEquals((byte) 0xFF, jpegB[0]);
+		assertEquals((byte) 0xD8, jpegB[1]);
+	}
 }

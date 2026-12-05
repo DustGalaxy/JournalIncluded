@@ -15,6 +15,31 @@ import javax.imageio.stream.ImageOutputStream;
  * Pure-Java pixel conversion, aspect-preserving scaling, and JPEG/PNG encoding utilities.
  */
 public final class ImageScaler {
+	private static final class JpegEncoderState {
+		BufferedImage reusableImage;
+		int imageW;
+		int imageH;
+		final ImageWriter writer;
+		final ByteArrayOutputStream baos = new ByteArrayOutputStream(128 * 1024);
+
+		JpegEncoderState() {
+			Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+			this.writer = writers.hasNext() ? writers.next() : null;
+		}
+
+		BufferedImage acquireImage(int w, int h) {
+			if (this.reusableImage == null || this.imageW != w || this.imageH != h) {
+				this.reusableImage = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+				this.imageW = w;
+				this.imageH = h;
+			}
+			return this.reusableImage;
+		}
+	}
+
+	private static final ThreadLocal<JpegEncoderState> JPEG_ENCODER =
+			ThreadLocal.withInitial(JpegEncoderState::new);
+
 	private ImageScaler() {
 	}
 
@@ -35,6 +60,19 @@ public final class ImageScaler {
 	}
 
 	/**
+	 * Converts {@code 0xAABBGGRR} (ABGR) pixels into {@code 0xAARRGGBB} (ARGB) in place
+	 * to avoid allocating a second multi-megabyte frame buffer.
+	 */
+	public static int[] abgrToArgbInPlace(int[] pixels) {
+		Objects.requireNonNull(pixels, "pixels must not be null");
+		for (int i = 0; i < pixels.length; i++) {
+			int p = pixels[i];
+			pixels[i] = (p & 0xFF00FF00) | ((p & 0xFF) << 16) | ((p >>> 16) & 0xFF);
+		}
+		return pixels;
+	}
+
+	/**
 	 * Scales {@code srcArgb} to fit within {@code maxW x maxH} without upscaling, preserving aspect ratio.
 	 */
 	public static ScaledImage scaleToFit(
@@ -44,6 +82,31 @@ public final class ImageScaler {
 			int maxW,
 			int maxH,
 			boolean enforceEvenDimensions) {
+		return scaleToFitInternal(srcArgb, srcW, srcH, maxW, maxH, enforceEvenDimensions, true);
+	}
+
+	/**
+	 * Scales {@code srcArgb} to fit within {@code maxW x maxH}, returning the original array
+	 * directly without copying when dimensions already match.
+	 */
+	public static ScaledImage scaleToFitInPlace(
+			int[] srcArgb,
+			int srcW,
+			int srcH,
+			int maxW,
+			int maxH,
+			boolean enforceEvenDimensions) {
+		return scaleToFitInternal(srcArgb, srcW, srcH, maxW, maxH, enforceEvenDimensions, false);
+	}
+
+	private static ScaledImage scaleToFitInternal(
+			int[] srcArgb,
+			int srcW,
+			int srcH,
+			int maxW,
+			int maxH,
+			boolean enforceEvenDimensions,
+			boolean copyWhenSameSize) {
 		Objects.requireNonNull(srcArgb, "srcArgb must not be null");
 		if (srcW <= 0 || srcH <= 0 || maxW <= 0 || maxH <= 0) {
 			throw new IllegalArgumentException("Image dimensions must be positive");
@@ -72,6 +135,9 @@ public final class ImageScaler {
 		}
 
 		if (dstW == srcW && dstH == srcH) {
+			if (!copyWhenSameSize) {
+				return new ScaledImage(dstW, dstH, srcArgb);
+			}
 			int[] copy = new int[srcW * srcH];
 			System.arraycopy(srcArgb, 0, copy, 0, copy.length);
 			return new ScaledImage(dstW, dstH, copy);
@@ -113,35 +179,35 @@ public final class ImageScaler {
 				? 0.82f
 				: Math.max(0.30f, Math.min(0.98f, quality));
 
-		BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+		JpegEncoderState state = JPEG_ENCODER.get();
+		if (state.writer == null) {
+			throw new IOException("No JPEG ImageWriter available");
+		}
+		BufferedImage image = state.acquireImage(width, height);
 		int[] dst = ((java.awt.image.DataBufferInt) image.getRaster().getDataBuffer()).getData();
 		System.arraycopy(argb, 0, dst, 0, width * height);
 
-		Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
-		if (!writers.hasNext()) {
-			throw new IOException("No JPEG ImageWriter available");
-		}
-		ImageWriter writer = writers.next();
-		try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
-				ImageOutputStream ios = ImageIO.createImageOutputStream(baos)) {
-			writer.setOutput(ios);
-			ImageWriteParam param = writer.getDefaultWriteParam();
+		state.baos.reset();
+		try (ImageOutputStream ios = ImageIO.createImageOutputStream(state.baos)) {
+			state.writer.setOutput(ios);
+			ImageWriteParam param = state.writer.getDefaultWriteParam();
 			if (param.canWriteCompressed()) {
 				param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
 				param.setCompressionQuality(clampedQuality);
 			}
-			writer.write(null, new IIOImage(image, null, null), param);
+			state.writer.write(null, new IIOImage(image, null, null), param);
 			ios.flush();
-			return baos.toByteArray();
+			return state.baos.toByteArray();
 		} finally {
-			writer.dispose();
+			state.writer.setOutput(null);
 		}
 	}
 
 	public static byte[] encodePng(int[] argb, int width, int height) throws IOException {
 		validateImageBuffer(argb, width, height);
 		BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-		image.setRGB(0, 0, width, height, argb, 0, width);
+		int[] dst = ((java.awt.image.DataBufferInt) image.getRaster().getDataBuffer()).getData();
+		System.arraycopy(argb, 0, dst, 0, width * height);
 		try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
 			if (!ImageIO.write(image, "png", baos)) {
 				throw new IOException("No PNG ImageWriter available");

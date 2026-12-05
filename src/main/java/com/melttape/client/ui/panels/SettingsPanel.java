@@ -66,6 +66,7 @@ public final class SettingsPanel {
 	private Rect postPlusBtn = new Rect(0, 0, 0, 0);
 	private Rect fpsMinusBtn = new Rect(0, 0, 0, 0);
 	private Rect fpsPlusBtn = new Rect(0, 0, 0, 0);
+	private Rect resToggleBtn = new Rect(0, 0, 0, 0);
 	private Rect cooldownMinusBtn = new Rect(0, 0, 0, 0);
 	private Rect cooldownPlusBtn = new Rect(0, 0, 0, 0);
 	private Rect hudModeBtn = new Rect(0, 0, 0, 0);
@@ -139,11 +140,14 @@ public final class SettingsPanel {
 		drawInkChip(graphics, font, this.postPlusBtn, "+", false, paper, mouseX, mouseY);
 		ly += 15;
 
+		this.resToggleBtn = new Rect(lx + lw - 66, ly, 33, 12);
 		this.fpsMinusBtn = new Rect(lx + lw - 30, ly, 13, 12);
 		this.fpsPlusBtn = new Rect(lx + lw - 14, ly, 13, 12);
 		SlateTheme.drawPaperText(graphics, font,
-				SlateTheme.ellipsize(font, Component.translatable("melt_tape.screen.settings.capture_fps").getString() + ": " + cfg.targetFps + " fps", lw - 34),
+				SlateTheme.ellipsize(font, Component.translatable("melt_tape.screen.settings.capture_fps").getString() + ": " + cfg.targetFps, lw - 70),
 				lx, ly + 2, paper.textPrimary(), paper);
+		boolean is720p = cfg.maxHeight <= 720;
+		drawInkChip(graphics, font, this.resToggleBtn, is720p ? "720p" : "1080p", is720p, paper, mouseX, mouseY);
 		drawInkChip(graphics, font, this.fpsMinusBtn, "-", false, paper, mouseX, mouseY);
 		drawInkChip(graphics, font, this.fpsPlusBtn, "+", false, paper, mouseX, mouseY);
 		ly += 15;
@@ -473,6 +477,15 @@ public final class SettingsPanel {
 		if (this.postPlusBtn.contains(mouseX, mouseY)) {
 			cfg.postSeconds += 5;
 			cfgMgr.save();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.resToggleBtn.contains(mouseX, mouseY)) {
+			boolean currently720p = cfg.maxHeight <= 720;
+			cfg.maxWidth = currently720p ? 1920 : 1280;
+			cfg.maxHeight = currently720p ? 1080 : 720;
+			cfgMgr.save();
+			reconfigureCapture();
 			JournalSounds.playClick();
 			return true;
 		}

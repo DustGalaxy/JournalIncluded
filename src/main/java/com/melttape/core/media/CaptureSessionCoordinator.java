@@ -326,8 +326,8 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 
 		CompletableFuture<VideoFrame> encodedFuture = CompletableFuture.supplyAsync(() -> {
 			try {
-				int[] argb = ImageScaler.abgrToArgb(abgrPixels);
-				ImageScaler.ScaledImage scaled = ImageScaler.scaleToFit(argb, srcW, srcH, maxW, maxH, true);
+				int[] argb = ImageScaler.abgrToArgbInPlace(abgrPixels);
+				ImageScaler.ScaledImage scaled = ImageScaler.scaleToFitInPlace(argb, srcW, srcH, maxW, maxH, true);
 				byte[] jpeg = ImageScaler.encodeJpeg(scaled.argbPixels(), scaled.width(), scaled.height(), jpegQuality);
 				return new VideoFrame(timestampMs, scaled.width(), scaled.height(), jpeg);
 			} catch (IOException ex) {
@@ -354,7 +354,9 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 				}
 
 				if (completed.isPresent()) {
-					CaptureContext effectiveCtx = request != null ? request.context : context;
+					CaptureContext effectiveCtx = request != null && request.context != null
+							? request.context
+							: (context != null ? context : new CaptureContext(null, "", "", ""));
 					Consumer<SavedMediaResult> effectiveCb = request != null ? request.callback : onClipSaved;
 					int effectiveFps = request != null ? request.fps : fps;
 					persistCompletedClip(completed.get(), effectiveFps, timestampMs, effectiveCtx, effectiveCb);
@@ -447,13 +449,13 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 		if (this.closed.get() || abgrPixels == null || srcW <= 0 || srcH <= 0) {
 			return false;
 		}
-		final int maxW = config.maxWidth;
-		final int maxH = config.maxHeight;
+		final int maxW = Math.max(1920, config.maxWidth);
+		final int maxH = Math.max(1080, config.maxHeight);
 
 		this.executor.execute(() -> {
 			try {
-				int[] argb = ImageScaler.abgrToArgb(abgrPixels);
-				ImageScaler.ScaledImage scaled = ImageScaler.scaleToFit(argb, srcW, srcH, maxW, maxH, false);
+				int[] argb = ImageScaler.abgrToArgbInPlace(abgrPixels);
+				ImageScaler.ScaledImage scaled = ImageScaler.scaleToFitInPlace(argb, srcW, srcH, maxW, maxH, false);
 				byte[] pngBytes = ImageScaler.encodePng(scaled.argbPixels(), scaled.width(), scaled.height());
 				byte[] thumbBytes = ImageScaler.encodeThumbnailPng(
 						scaled.argbPixels(), scaled.width(), scaled.height(), THUMB_MAX_WIDTH, THUMB_MAX_HEIGHT);
