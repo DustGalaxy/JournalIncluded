@@ -41,6 +41,9 @@ class ConfigManagerTest {
 		manager.config().targetFps = 120;
 		manager.config().jpegQuality = Float.NaN;
 		manager.config().excludedWorlds = Set.of("  survival_1  ", "", "   ");
+		manager.config().lastOpenedStoryId = "  story_2  ";
+		manager.config().lastOpenedSpreadIndex = -3;
+		manager.config().lastBookShelved = true;
 		manager.save();
 
 		ConfigManager reloaded = new ConfigManager(cfgPath);
@@ -54,6 +57,9 @@ class ConfigManagerTest {
 		assertEquals(MeltTapeConfig.MAX_FPS, reloaded.config().targetFps);
 		assertEquals(MeltTapeConfig.DEFAULT_JPEG_QUALITY, reloaded.config().jpegQuality);
 		assertEquals(Set.of("survival_1"), reloaded.config().excludedWorlds);
+		assertEquals("story_2", reloaded.config().lastOpenedStoryId);
+		assertEquals(0, reloaded.config().lastOpenedSpreadIndex);
+		assertTrue(reloaded.config().lastBookShelved);
 	}
 
 	@Test

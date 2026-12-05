@@ -304,4 +304,34 @@ class AlbumSessionControllerTest {
 		fresh.addWidget(1, new CanvasWidget(nextId, "sticker", 0.5, 0.5, 0.2, 0.2, 0f, 3, "", Map.of("text", "New")));
 		assertEquals(3, fresh.activeBook().page(1).widgets.stream().map(w -> w.id).distinct().count());
 	}
+
+	@Test
+	void restoresLastOpenedStoryAndClampsSpreadWithFallbackToFirst() throws Exception {
+		CrossInstanceLibrary library = new CrossInstanceLibrary(this.tempDir.resolve("restore_test"));
+		ConfigManager cfg = new ConfigManager(this.tempDir.resolve("restore_cfg.json"));
+		cfg.load();
+
+		CanvasBook secondBook = new CanvasBook();
+		secondBook.addSpread();
+		secondBook.addSpread();
+		library.saveStoryBook("story_1", new CanvasBook());
+		library.saveStoryBook("story_2", secondBook);
+		library.saveStories(List.of(
+				new com.melttape.core.storage.StoryCollection("story_1", "First", "", 0xFF38BDF8, 1L, List.of()),
+				new com.melttape.core.storage.StoryCollection("story_2", "Second", "", 0xFFF59E0B, 2L, List.of())));
+
+		AlbumSessionController ctrl = new AlbumSessionController(library, cfg, List.of());
+		ctrl.refreshFromLibrary();
+
+		assertTrue(ctrl.restoreLastOpenedStory("story_2", 1));
+		assertEquals("story_2", ctrl.activeStoryBookId());
+		assertEquals(1, ctrl.spreadIndex());
+
+		assertTrue(ctrl.restoreLastOpenedStory("story_2", 99));
+		assertEquals(2, ctrl.spreadIndex());
+
+		assertTrue(ctrl.restoreLastOpenedStory("missing_story", 3));
+		assertEquals("story_1", ctrl.activeStoryBookId());
+		assertEquals(0, ctrl.spreadIndex());
+	}
 }

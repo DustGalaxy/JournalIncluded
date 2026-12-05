@@ -83,6 +83,7 @@ public final class MeltTapeScreen extends Screen {
 	private final DragPhysicsSpring bookDragSpring = DragPhysicsSpring.forBook();
 	private final DragPhysicsSpring timelineCardSpring = DragPhysicsSpring.forPhotoCard();
 	private boolean hasPlayedOpenAnim = false;
+	private boolean sessionInitialized = false;
 	private boolean closingScreen = false;
 	private boolean recenteringBook = false;
 	private double bookOffsetFloatX = 0.0;
@@ -218,10 +219,11 @@ public final class MeltTapeScreen extends Screen {
 		SlateTheme.apply(cfg.uiTheme);
 		this.bookScaleW = cfg.bookScaleW;
 		this.bookScaleH = cfg.bookScaleH;
-		this.controller.refreshFromLibrary();
-		if (this.controller.viewMode() == AlbumSessionController.ViewMode.MOMENTS
-				&& !this.controller.stories().isEmpty()) {
-			this.controller.openStoryBook(this.controller.stories().get(0).id);
+		if (!this.sessionInitialized) {
+			this.sessionInitialized = true;
+			this.bookShelved = cfg.lastBookShelved;
+			this.controller.refreshFromLibrary();
+			this.controller.restoreLastOpenedStory(cfg.lastOpenedStoryId, cfg.lastOpenedSpreadIndex);
 		}
 		this.timelinePanel.setOnOpenMomentPreview(this.momentPreviewWindow::open);
 		this.timelinePanel.setOnToggleMomentPreview(() -> {
@@ -238,6 +240,7 @@ public final class MeltTapeScreen extends Screen {
 			this.recenteringBook = false;
 			this.bookDragSpring.reset();
 			this.bookCoverAnimator.triggerOpen(true);
+			persistLastOpenedBookState();
 		});
 		this.layout = BookLayoutCalculator.calculate(
 				this.width, this.height, this.bookOffsetX, this.bookOffsetY, this.bookScaleW, this.bookScaleH);
@@ -746,6 +749,7 @@ public final class MeltTapeScreen extends Screen {
 					this.bookOffsetY = 0;
 					this.layout = BookLayoutCalculator.calculate(
 							this.width, this.height, 0, 0, this.bookScaleW, this.bookScaleH);
+					persistLastOpenedBookState();
 				});
 			}
 			return true;
@@ -1072,11 +1076,23 @@ public final class MeltTapeScreen extends Screen {
 		super.onClose();
 	}
 
+	private void persistLastOpenedBookState() {
+		MeltTapeConfig cfg = MeltTapeClientMod.configManager().config();
+		cfg.lastBookShelved = this.bookShelved;
+		if (this.controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK
+				&& !this.controller.activeStoryBookId().isEmpty()) {
+			cfg.lastOpenedStoryId = this.controller.activeStoryBookId();
+			cfg.lastOpenedSpreadIndex = Math.max(0, this.controller.spreadIndex());
+		}
+		MeltTapeClientMod.configManager().save();
+	}
+
 	@Override
 	public void removed() {
 		McCompat.setTextInputFocus(this, false);
 		this.inlineEditor.close();
 		this.controller.saveActiveBook();
+		persistLastOpenedBookState();
 		this.musicPlayer.close();
 		this.clipPlayer.close();
 		if (!this.closingScreen) {

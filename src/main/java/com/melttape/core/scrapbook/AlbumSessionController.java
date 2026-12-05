@@ -221,6 +221,26 @@ public final class AlbumSessionController {
 		return true;
 	}
 
+	/**
+	 * Restores the last opened story and spread index if still present, otherwise falls back to the first story.
+	 */
+	public boolean restoreLastOpenedStory(String storyId, int savedSpreadIndex) {
+		if (storyId != null && !storyId.isBlank() && openStoryBook(storyId)) {
+			setSpreadIndex(savedSpreadIndex);
+			return true;
+		}
+		if (!this.stories.isEmpty()) {
+			return openStoryBook(this.stories.get(0).id);
+		}
+		return false;
+	}
+
+	public void setSpreadIndex(int index) {
+		int maxSpread = Math.max(0, this.activeBook.spreadCount() - 1);
+		this.spreadIndex = Math.max(0, Math.min(index, maxSpread));
+		this.selectedWidgetId = "";
+	}
+
 	private void loadStoryBookIntoActive(StoryCollection story) {
 		this.spreadIndex = 0;
 		this.selectedWidgetId = "";

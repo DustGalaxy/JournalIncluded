@@ -72,6 +72,9 @@ public final class MeltTapeConfig {
 	public String ffmpegPath = "";
 	public float bookScaleW = DEFAULT_BOOK_SCALE;
 	public float bookScaleH = DEFAULT_BOOK_SCALE;
+	public String lastOpenedStoryId = "";
+	public int lastOpenedSpreadIndex = 0;
+	public boolean lastBookShelved = false;
 	public Set<String> excludedWorlds = new LinkedHashSet<>();
 	public Set<String> includedWorlds = new LinkedHashSet<>();
 
@@ -109,6 +112,8 @@ public final class MeltTapeConfig {
 		}
 		this.bookScaleW = clampFloat(this.bookScaleW, MIN_BOOK_SCALE, MAX_BOOK_SCALE, DEFAULT_BOOK_SCALE);
 		this.bookScaleH = clampFloat(this.bookScaleH, MIN_BOOK_SCALE, MAX_BOOK_SCALE, DEFAULT_BOOK_SCALE);
+		this.lastOpenedStoryId = this.lastOpenedStoryId == null ? "" : this.lastOpenedStoryId.trim();
+		this.lastOpenedSpreadIndex = Math.max(0, this.lastOpenedSpreadIndex);
 
 		this.excludedWorlds = sanitizeWorldSet(this.excludedWorlds);
 		this.includedWorlds = sanitizeWorldSet(this.includedWorlds);
