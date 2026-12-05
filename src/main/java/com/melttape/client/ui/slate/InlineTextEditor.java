@@ -2,7 +2,11 @@ package com.melttape.client.ui.slate;
 
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.scrapbook.PaperStyle;
+import com.melttape.core.scrapbook.TextWrapHelper;
+import com.melttape.core.scrapbook.TextWrapHelper.CursorPosition;
+import com.melttape.core.scrapbook.TextWrapHelper.WrappedLine;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -134,18 +138,31 @@ public final class InlineTextEditor {
 		int inkColor = this.paperStyle.textPrimary();
 
 		if (this.multiline) {
-			String[] lines = withCaret.split("\n", -1);
+			int maxLineW = Math.max(16, w - 8);
+			List<WrappedLine> wrapped = TextWrapHelper.wrap(this.buffer, maxLineW, font::width);
+			CursorPosition cursor = TextWrapHelper.locateCursor(wrapped, this.cursorPos);
+			int lineStep = font.lineHeight + 2;
+			int visibleLines = Math.max(1, (h - 6) / lineStep);
+			int firstVisible = Math.max(0, Math.min(cursor.lineIndex() - visibleLines + 1,
+					Math.max(0, wrapped.size() - visibleLines)));
+
 			int ty = y + 4;
-			for (String line : lines) {
+			for (int i = firstVisible; i < wrapped.size(); i++) {
 				if (ty + font.lineHeight > y + h - 2) {
 					break;
 				}
-				String clipped = SlateTheme.ellipsize(font, line, w - 8);
+				String lineText = wrapped.get(i).text();
 				if (this.allSelected && !this.buffer.isEmpty()) {
-					graphics.fill(x + 3, ty, Math.min(x + w - 3, x + 5 + font.width(clipped)), ty + font.lineHeight, 0x4438BDF8);
+					int selW = Math.max(4, font.width(lineText));
+					graphics.fill(x + 3, ty, Math.min(x + w - 3, x + 5 + selW), ty + font.lineHeight, 0x4438BDF8);
 				}
-				graphics.text(font, clipped, x + 4, ty, inkColor, shadow);
-				ty += font.lineHeight + 2;
+				graphics.text(font, lineText, x + 4, ty, inkColor, shadow);
+				if (showCaret && i == cursor.lineIndex()) {
+					int col = Math.max(0, Math.min(lineText.length(), cursor.column()));
+					int caretX = Math.min(x + w - 4, x + 4 + font.width(lineText.substring(0, col)));
+					graphics.fill(caretX, ty - 1, caretX + 1, ty + font.lineHeight, SlateTheme.ACCENT_CYAN);
+				}
+				ty += lineStep;
 			}
 		} else {
 			String single = withCaret.replace('\n', ' ');

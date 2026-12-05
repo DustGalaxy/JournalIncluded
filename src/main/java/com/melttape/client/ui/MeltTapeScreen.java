@@ -3,6 +3,7 @@ package com.melttape.client.ui;
 import com.melttape.MeltTapeClientMod;
 import com.melttape.client.capture.ClientCaptureController;
 import com.melttape.client.ui.book.AdvancementFilterOverlay;
+import com.melttape.client.ui.book.MomentPreviewWindow;
 import com.melttape.client.ui.book.PageFlipAnimator;
 import com.melttape.client.ui.context.ContextMenuOverlay;
 import com.melttape.client.ui.media.JournalSounds;
@@ -16,6 +17,7 @@ import com.melttape.client.ui.slate.InlineTextEditor;
 import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.config.CaptureHudMode;
 import com.melttape.config.MeltTapeConfig;
+import com.melttape.core.media.FfmpegLocator;
 import com.melttape.core.scrapbook.AlbumSessionController;
 import com.melttape.core.scrapbook.BookLayoutCalculator;
 import com.melttape.core.scrapbook.BookLayoutCalculator.DraftCLayout;
@@ -52,9 +54,18 @@ public final class MeltTapeScreen extends Screen {
 	private final InlineTextEditor inlineEditor = new InlineTextEditor();
 	private final ConfirmDialogOverlay confirmDialog = new ConfirmDialogOverlay();
 	private final AdvancementFilterOverlay advancementFilter = new AdvancementFilterOverlay();
+	private final MomentPreviewWindow momentPreviewWindow = new MomentPreviewWindow();
 
 	private DraftCLayout layout;
 	private long lastFrameMs = System.currentTimeMillis();
+
+	private int bookOffsetX = 0;
+	private int bookOffsetY = 0;
+	private boolean draggingBook = false;
+	private double bookDragStartMouseX = 0.0;
+	private double bookDragStartMouseY = 0.0;
+	private int bookDragOrigOffsetX = 0;
+	private int bookDragOrigOffsetY = 0;
 
 	private Rect headerHudToggleRect = new Rect(0, 0, 0, 0);
 	private Rect headerSettingsRect = new Rect(0, 0, 0, 0);
@@ -108,12 +119,45 @@ public final class MeltTapeScreen extends Screen {
 		return this.advancementFilter;
 	}
 
+	public MomentPreviewWindow momentPreviewWindow() {
+		return this.momentPreviewWindow;
+	}
+
+	public Rect headerMomentsRect() {
+		return this.timelinePanel.momentsBtnRect();
+	}
+
+	public int bookOffsetX() {
+		return this.bookOffsetX;
+	}
+
+	public int bookOffsetY() {
+		return this.bookOffsetY;
+	}
+
+	public void resetBookPosition() {
+		this.bookOffsetX = 0;
+		this.bookOffsetY = 0;
+	}
+
 	@Override
 	protected void init() {
 		super.init();
 		SlateTheme.apply(MeltTapeClientMod.configManager().config().uiTheme);
 		this.controller.refreshFromLibrary();
-		this.layout = BookLayoutCalculator.calculate(this.width, this.height);
+		if (this.controller.viewMode() == AlbumSessionController.ViewMode.MOMENTS
+				&& !this.controller.stories().isEmpty()) {
+			this.controller.openStoryBook(this.controller.stories().get(0).id);
+		}
+		this.timelinePanel.setOnOpenMomentPreview(this.momentPreviewWindow::open);
+		this.timelinePanel.setOnToggleMomentPreview(() -> {
+			if (this.momentPreviewWindow.isOpen()) {
+				this.momentPreviewWindow.close(this.clipPlayer);
+			} else {
+				this.momentPreviewWindow.open();
+			}
+		});
+		this.layout = BookLayoutCalculator.calculate(this.width, this.height, this.bookOffsetX, this.bookOffsetY);
 		JournalSounds.playPageTurn();
 	}
 
@@ -126,7 +170,7 @@ public final class MeltTapeScreen extends Screen {
 		this.musicPlayer.tick();
 		this.flipAnimator.tick(dt);
 
-		this.layout = BookLayoutCalculator.calculate(this.width, this.height);
+		this.layout = BookLayoutCalculator.calculate(this.width, this.height, this.bookOffsetX, this.bookOffsetY);
 
 		// Soft ambient world vignette (no window chrome or panels)
 		boolean lightUi = SlateTheme.currentTheme().isLight();
@@ -140,12 +184,16 @@ public final class MeltTapeScreen extends Screen {
 			this.settingsPanel.render(graphics, this.font, this.layout, this.controller,
 					this.flipAnimator, mouseX, mouseY);
 		} else {
-			boolean allowTooltips = !this.contextMenu.isOpen() && !this.inlineEditor.isActive() && !this.confirmDialog.isOpen();
+			boolean allowTooltips = !this.contextMenu.isOpen()
+					&& !this.inlineEditor.isActive()
+					&& !this.confirmDialog.isOpen()
+					&& !this.momentPreviewWindow.contains(mouseX, mouseY);
 			this.bookPanel.render(graphics, this.font, this.layout, this.controller,
 					this.clipPlayer, this.musicPlayer, this.flipAnimator, allowTooltips, mouseX, mouseY);
 		}
 
 		// Render bottom horizontal dot-timeline + floating Focus Fan above the lower book edge
+		this.timelinePanel.setMomentPreviewOpen(this.momentPreviewWindow.isOpen());
 		this.timelinePanel.render(graphics, this.font, this.layout.timelineRail(), this.controller,
 				this.clipPlayer, mouseX, mouseY);
 
@@ -155,6 +203,10 @@ public final class MeltTapeScreen extends Screen {
 				&& this.controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK) {
 			renderTimelineDragGhost(graphics, mouseX, mouseY);
 		}
+
+		// Detached, draggable Moment preview modal floating above book & timeline
+		this.momentPreviewWindow.render(graphics, this.font, this.width, this.height,
+				this.controller, this.clipPlayer, mouseX, mouseY);
 
 		// Render context menu, inline editor, confirm dialog & advancement filter last so they sit above every widget
 		this.contextMenu.render(graphics, this.font, mouseX, mouseY);
@@ -187,6 +239,7 @@ public final class MeltTapeScreen extends Screen {
 
 	private void renderCornerControls(GuiGraphicsExtractor graphics, Rect header, int mouseX, int mouseY) {
 		int y = header.y() + 2;
+
 		this.headerCloseRect = new Rect(header.right() - 14, y, 12, 12);
 		this.headerSettingsRect = new Rect(this.headerCloseRect.x() - 16, y, 12, 12);
 
@@ -254,6 +307,12 @@ public final class MeltTapeScreen extends Screen {
 			}
 		}
 
+		if (this.momentPreviewWindow.mouseClicked(mx, my, button, doubleClick, this, this.controller,
+				this.clipPlayer, this.inlineEditor, this.contextMenu, this.confirmDialog,
+				this.font, this.width, this.height)) {
+			return true;
+		}
+
 		if (this.timelinePanel.mouseClicked(mx, my, button, this.layout.timelineRail(),
 				this, this.controller, this.flipAnimator, this.contextMenu, this.font, this.width, this.height)) {
 			return true;
@@ -271,12 +330,42 @@ public final class MeltTapeScreen extends Screen {
 				return true;
 			}
 		}
+
+		// Grab outer book cover or spine to move the physical book across the desk (double-click resets to center)
+		if (button == InputConstants.MOUSE_BUTTON_LEFT
+				&& BookLayoutCalculator.isBookDragHandle(this.layout, mx, my)) {
+			if (doubleClick) {
+				this.bookOffsetX = 0;
+				this.bookOffsetY = 0;
+				this.layout = BookLayoutCalculator.calculate(this.width, this.height, 0, 0);
+				JournalSounds.playPageTurn();
+				return true;
+			}
+			this.draggingBook = true;
+			this.bookDragStartMouseX = mx;
+			this.bookDragStartMouseY = my;
+			this.bookDragOrigOffsetX = this.bookOffsetX;
+			this.bookDragOrigOffsetY = this.bookOffsetY;
+			return true;
+		}
 		return super.mouseClicked(event, doubleClick);
 	}
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
 		if (this.confirmDialog.isOpen()) {
+			return true;
+		}
+		if (this.momentPreviewWindow.mouseDragged(event.x(), event.y(), this.width, this.height, this.clipPlayer)) {
+			return true;
+		}
+		if (this.draggingBook) {
+			int nextOffsetX = this.bookDragOrigOffsetX + (int) Math.round(event.x() - this.bookDragStartMouseX);
+			int nextOffsetY = this.bookDragOrigOffsetY + (int) Math.round(event.y() - this.bookDragStartMouseY);
+			DraftCLayout centered = BookLayoutCalculator.calculate(this.width, this.height, 0, 0);
+			this.layout = BookLayoutCalculator.calculate(this.width, this.height, nextOffsetX, nextOffsetY);
+			this.bookOffsetX = this.layout.bookCover().x() - centered.bookCover().x();
+			this.bookOffsetY = this.layout.bookCover().y() - centered.bookCover().y();
 			return true;
 		}
 		if (this.timelinePanel.mouseDragged(event.x(), event.y())) {
@@ -292,6 +381,13 @@ public final class MeltTapeScreen extends Screen {
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
 		if (this.confirmDialog.isOpen()) {
+			return true;
+		}
+		if (this.momentPreviewWindow.mouseReleased()) {
+			return true;
+		}
+		if (this.draggingBook) {
+			this.draggingBook = false;
 			return true;
 		}
 		if (this.timelinePanel.isActivelyDragging()) {
@@ -359,6 +455,10 @@ public final class MeltTapeScreen extends Screen {
 			return this.inlineEditor.keyPressed(event);
 		}
 		if (key == InputConstants.KEY_ESCAPE) {
+			if (this.momentPreviewWindow.isOpen()) {
+				this.momentPreviewWindow.close(this.clipPlayer);
+				return true;
+			}
 			if (this.bookPanel.isFrameStylePickerOpen()) {
 				this.bookPanel.closeFrameStylePicker();
 				return true;
@@ -479,6 +579,25 @@ public final class MeltTapeScreen extends Screen {
 					}
 				} catch (IOException ignored) {
 					// Invalid or unsafe .melttape bundle
+				}
+			}
+			return;
+		}
+		List<Path> ffmpegDrops = files.stream()
+				.filter(FfmpegLocator::isFfmpegDropCandidate)
+				.toList();
+		if (!ffmpegDrops.isEmpty()) {
+			Path candidate = ffmpegDrops.get(0);
+			Minecraft mc = Minecraft.getInstance();
+			try {
+				FfmpegLocator.installFromDrop(candidate, this.controller.library().rootDir());
+				JournalSounds.playPlaceWidget();
+				if (mc != null && mc.player != null) {
+					mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.ffmpeg_installed"));
+				}
+			} catch (IOException ignored) {
+				if (mc != null && mc.player != null) {
+					mc.player.sendOverlayMessage(Component.translatable("melt_tape.toast.ffmpeg_install_failed"));
 				}
 			}
 			return;

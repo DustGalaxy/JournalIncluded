@@ -19,8 +19,12 @@ import com.melttape.core.scrapbook.BookLayoutCalculator.DraftCLayout;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.scrapbook.PaperStyle;
 import com.melttape.core.storage.WorldSource;
+import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.gui.Font;
@@ -36,11 +40,15 @@ public final class SettingsPanel {
 	private record WorldToggleHit(Rect rect, String worldId) {
 	}
 
+	private static final int[] FPS_PRESETS = {10, 15, 20, 24, 30, 45, 60};
+
 	private Rect backBtn = new Rect(0, 0, 0, 0);
 	private Rect preMinusBtn = new Rect(0, 0, 0, 0);
 	private Rect prePlusBtn = new Rect(0, 0, 0, 0);
 	private Rect postMinusBtn = new Rect(0, 0, 0, 0);
 	private Rect postPlusBtn = new Rect(0, 0, 0, 0);
+	private Rect fpsMinusBtn = new Rect(0, 0, 0, 0);
+	private Rect fpsPlusBtn = new Rect(0, 0, 0, 0);
 	private Rect cooldownMinusBtn = new Rect(0, 0, 0, 0);
 	private Rect cooldownPlusBtn = new Rect(0, 0, 0, 0);
 	private Rect hudModeBtn = new Rect(0, 0, 0, 0);
@@ -60,6 +68,7 @@ public final class SettingsPanel {
 	private Rect coverBtn = new Rect(0, 0, 0, 0);
 	private Rect paperBtn = new Rect(0, 0, 0, 0);
 	private Rect ffmpegBtn = new Rect(0, 0, 0, 0);
+	private Rect ffmpegBinBtn = new Rect(0, 0, 0, 0);
 	private final List<WorldToggleHit> worldHits = new ArrayList<>();
 
 	public Rect advConfigBtnRect() {
@@ -111,6 +120,15 @@ public final class SettingsPanel {
 				lx, ly + 2, paper.textPrimary(), paper);
 		drawInkChip(graphics, font, this.postMinusBtn, "-", false, paper, mouseX, mouseY);
 		drawInkChip(graphics, font, this.postPlusBtn, "+", false, paper, mouseX, mouseY);
+		ly += 15;
+
+		this.fpsMinusBtn = new Rect(lx + lw - 30, ly, 13, 12);
+		this.fpsPlusBtn = new Rect(lx + lw - 14, ly, 13, 12);
+		SlateTheme.drawPaperText(graphics, font,
+				SlateTheme.ellipsize(font, Component.translatable("melt_tape.screen.settings.capture_fps").getString() + ": " + cfg.targetFps + " fps", lw - 34),
+				lx, ly + 2, paper.textPrimary(), paper);
+		drawInkChip(graphics, font, this.fpsMinusBtn, "-", false, paper, mouseX, mouseY);
+		drawInkChip(graphics, font, this.fpsPlusBtn, "+", false, paper, mouseX, mouseY);
 		ly += 15;
 
 		this.cooldownMinusBtn = new Rect(lx + lw - 30, ly, 13, 12);
@@ -249,16 +267,28 @@ public final class SettingsPanel {
 		}
 
 		// Library path & FFmpeg at bottom of right page
-		int footerY = Math.max(ry + 4, right.bottom() - 48);
+		int footerY = Math.max(ry + 4, right.bottom() - 56);
 		String libPath = SlateTheme.ellipsize(font, controller.library().rootDir().toString(), rw);
 		SlateTheme.drawPaperText(graphics, font, libPath, rx, footerY, paper.textMuted(), paper);
 
 		boolean ffmpegReady = ClientCaptureController.instance() != null
 				&& ClientCaptureController.instance().resolveFfmpeg().isPresent();
-		this.ffmpegBtn = new Rect(rx, footerY + 13, rw, 15);
+		int binW = 34;
+		this.ffmpegBtn = new Rect(rx, footerY + 12, Math.max(40, rw - binW - 4), 15);
+		this.ffmpegBinBtn = new Rect(rx + rw - binW, footerY + 12, binW, 15);
 		drawInkRowBtn(graphics, font, this.ffmpegBtn,
-				Component.translatable(ffmpegReady ? "melt_tape.status.available" : "melt_tape.screen.settings.ffmpeg_download"),
+				Component.translatable(ffmpegReady
+						? "melt_tape.screen.settings.ffmpeg_ready"
+						: "melt_tape.screen.settings.ffmpeg_download"),
 				ffmpegReady, paper, mouseX, mouseY);
+		drawInkChip(graphics, font, this.ffmpegBinBtn,
+				Component.translatable("melt_tape.screen.settings.ffmpeg_bin").getString(),
+				false, paper, mouseX, mouseY);
+		if (!ffmpegReady) {
+			String hint = SlateTheme.ellipsize(font,
+					Component.translatable("melt_tape.screen.settings.ffmpeg_hint").getString(), rw);
+			SlateTheme.drawPaperText(graphics, font, hint, rx, footerY + 30, paper.textMuted(), paper);
+		}
 
 		String rightNum = "— II —";
 		SlateTheme.drawPaperText(graphics, font, rightNum,
@@ -318,6 +348,20 @@ public final class SettingsPanel {
 		if (this.postPlusBtn.contains(mouseX, mouseY)) {
 			cfg.postSeconds += 5;
 			cfgMgr.save();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.fpsMinusBtn.contains(mouseX, mouseY)) {
+			cfg.targetFps = stepFps(cfg.targetFps, -1);
+			cfgMgr.save();
+			reconfigureCapture();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (this.fpsPlusBtn.contains(mouseX, mouseY)) {
+			cfg.targetFps = stepFps(cfg.targetFps, 1);
+			cfgMgr.save();
+			reconfigureCapture();
 			JournalSounds.playClick();
 			return true;
 		}
@@ -463,7 +507,31 @@ public final class SettingsPanel {
 				return true;
 			}
 		}
+		if (this.ffmpegBinBtn.contains(mouseX, mouseY)) {
+			try {
+				Path binDir = controller.library().rootDir().resolve("bin");
+				Files.createDirectories(binDir);
+				Blaze3D.openPath(binDir);
+			} catch (IOException ignored) {
+				// Ignore OS explorer launch failure
+			}
+			JournalSounds.playClick();
+			return true;
+		}
 		if (this.ffmpegBtn.contains(mouseX, mouseY)) {
+			boolean ffmpegReady = ClientCaptureController.instance() != null
+					&& ClientCaptureController.instance().resolveFfmpeg().isPresent();
+			if (ffmpegReady) {
+				try {
+					Path binDir = controller.library().rootDir().resolve("bin");
+					Files.createDirectories(binDir);
+					Blaze3D.openPath(binDir);
+				} catch (IOException ignored) {
+					// Ignore OS explorer launch failure
+				}
+				JournalSounds.playClick();
+				return true;
+			}
 			String url = FfmpegLocator.recommendedDownloadForCurrentOs().downloadUrl();
 			ConfirmLinkScreen.confirmLinkNow(parentScreen, URI.create(url));
 			return true;
@@ -542,6 +610,23 @@ public final class SettingsPanel {
 		int tx = rect.x() + Math.max(4, (rect.width() - font.width(txt)) / 2);
 		SlateTheme.drawPaperText(graphics, font, txt, tx, rect.y() + 3,
 				active ? accent : paper.textPrimary(), paper);
+	}
+
+	private static int stepFps(int current, int delta) {
+		if (delta < 0) {
+			for (int i = FPS_PRESETS.length - 1; i >= 0; i--) {
+				if (FPS_PRESETS[i] < current) {
+					return FPS_PRESETS[i];
+				}
+			}
+			return FPS_PRESETS[0];
+		}
+		for (int preset : FPS_PRESETS) {
+			if (preset > current) {
+				return preset;
+			}
+		}
+		return FPS_PRESETS[FPS_PRESETS.length - 1];
 	}
 
 	private static void reconfigureCapture() {

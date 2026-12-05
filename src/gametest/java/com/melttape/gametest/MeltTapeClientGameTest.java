@@ -715,11 +715,46 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 				recordVideoBeat(context, "16_pasted_from_timeline", 2);
 			}
 
-			Rect momentsTab = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
-					.bookPanel().allStoriesTabRect());
-			clickGui(input, guiScale, momentsTab.x() + momentsTab.width() / 2, momentsTab.y() + momentsTab.height() / 2);
+			// Open detached draggable Moments preview modal via top-left chip, drag it right, and drag the book left
+			Rect momentsBtn = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.headerMomentsRect());
+			clickGui(input, guiScale, momentsBtn.x() + momentsBtn.width() / 2, momentsBtn.y() + momentsBtn.height() / 2);
 			context.waitTicks(3);
+
+			Rect winTitle = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.momentPreviewWindow().titleBarRect());
+			int wx0 = winTitle.x() + winTitle.width() / 2;
+			int wy0 = winTitle.y() + winTitle.height() / 2;
+			input.setCursorPos(wx0 * guiScale, wy0 * guiScale);
+			input.holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.waitTicks(1);
+			input.setCursorPos((wx0 + 115) * guiScale, (wy0 + 8) * guiScale);
+			context.waitTicks(2);
+			input.releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.waitTicks(2);
+
+			// Drag the physical book slightly left by its top-left cover rim so both book and detached Moments modal sit side-by-side
+			Rect cover = layout.bookCover();
+			int sx0 = cover.x() + 36;
+			int sy0 = cover.y() + 2;
+			input.setCursorPos(sx0 * guiScale, sy0 * guiScale);
+			input.holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.waitTicks(1);
+			input.setCursorPos((sx0 - 52) * guiScale, (sy0 + 10) * guiScale);
+			context.waitTicks(2);
+			input.releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.waitTicks(3);
+
+			captureClean(context, input, guiScale, "18-melttape-detached-moments-and-moved-book");
 			recordVideoBeat(context, "17_moments_restored", 2);
+
+			// Close modal & reset book position before Scene 7
+			context.runOnClient(mc -> {
+				MeltTapeScreen screen = (MeltTapeScreen) mc.gui.screen();
+				screen.momentPreviewWindow().close();
+				screen.resetBookPosition();
+			});
+			context.waitTicks(2);
 
 			// Scene 7: Light UI + Night Folio book & Settings spread
 			context.runOnClient(mc -> {

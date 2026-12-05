@@ -63,10 +63,11 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		}
 	}
 
+	private static final int MAX_MEDIA_SLOTS = 16;
 	private static final int MAX_THUMB_CACHE = 24;
 	private static final int MAX_CUSTOM_ASSET_CACHE = 96;
 
-	private final Map<String, MediaSlot> slots = new LinkedHashMap<>();
+	private final Map<String, MediaSlot> slots = new LinkedHashMap<>(24, 0.75f, true);
 	private final Map<String, MediaSlot> thumbSlots = new LinkedHashMap<>();
 	private final Map<String, MediaSlot> customAssetSlots = new LinkedHashMap<>();
 	private final AtomicInteger slotSeq = new AtomicInteger(0);
@@ -110,7 +111,6 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		if (Objects.equals(this.activeEntryId, next)) {
 			return;
 		}
-		clearMedia();
 		this.activeEntryId = next;
 	}
 
@@ -129,17 +129,70 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		if (contextKey == null || contextKey.isBlank()) {
 			return null;
 		}
-		syncActiveEntry(contextKey);
 		String key = mediaKey(fallbackEntry, widget);
 		if (key.isEmpty()) {
 			return null;
 		}
 		MediaSlot slot = this.slots.get(key);
 		if (slot == null) {
+			evictSlotIfFull();
 			slot = createAndLoadSlot(library, fallbackEntry, widget, key);
 		}
 		flushPendingUpload(slot);
 		return slot.texture != null ? slot.textureId : null;
+	}
+
+	public void pause(String key) {
+		if (key == null || key.isEmpty()) {
+			return;
+		}
+		MediaSlot slot = this.slots.get(key);
+		if (slot != null) {
+			slot.playing = false;
+		}
+	}
+
+	public void pauseAll() {
+		for (MediaSlot slot : this.slots.values()) {
+			slot.playing = false;
+		}
+	}
+
+	private void evictSlotIfFull() {
+		if (this.slots.size() < MAX_MEDIA_SLOTS) {
+			return;
+		}
+		String victimKey = null;
+		for (Map.Entry<String, MediaSlot> e : this.slots.entrySet()) {
+			if (!e.getValue().playing) {
+				victimKey = e.getKey();
+				break;
+			}
+		}
+		if (victimKey == null && !this.slots.isEmpty()) {
+			victimKey = this.slots.keySet().iterator().next();
+		}
+		if (victimKey != null) {
+			MediaSlot victim = this.slots.remove(victimKey);
+			if (victim != null) {
+				disposeSlot(victim);
+			}
+		}
+	}
+
+	private void disposeSlot(MediaSlot slot) {
+		slot.playing = false;
+		slot.pendingFrame.set(null);
+		if (slot.clipReader != null) {
+			try {
+				slot.clipReader.close();
+			} catch (IOException ex) {
+				LOGGER.debug("Failed to close SbClipReader", ex);
+			}
+			slot.clipReader = null;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		releaseSlotTexture(slot, mc != null ? mc.getTextureManager() : null);
 	}
 
 	public boolean isPlaying(String key) {

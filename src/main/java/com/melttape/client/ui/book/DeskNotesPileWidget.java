@@ -65,6 +65,19 @@ public final class DeskNotesPileWidget {
 			int screenH,
 			int mouseX,
 			int mouseY) {
+		renderPileIcon(graphics, font, layout, screenW, screenH, true, mouseX, mouseY);
+		renderPopoverOverlay(graphics, font, screenW, screenH, mouseX, mouseY);
+	}
+
+	public void renderPileIcon(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			DraftCLayout layout,
+			int screenW,
+			int screenH,
+			boolean allowHover,
+			int mouseX,
+			int mouseY) {
 		DeskNotesPile pile = activePile();
 		int count = pile != null ? pile.size() : 0;
 
@@ -75,7 +88,7 @@ public final class DeskNotesPileWidget {
 		int py = Math.max(cover.y() + 18, cover.bottom() - ph - 18);
 		this.pileRect = new Rect(px, py, pw, ph);
 
-		boolean hover = this.pileRect.contains(mouseX, mouseY) || this.open;
+		boolean hover = (allowHover && this.pileRect.contains(mouseX, mouseY)) || this.open;
 
 		// Back paper slip (slightly shifted)
 		if (count >= 2) {
@@ -111,9 +124,17 @@ public final class DeskNotesPileWidget {
 				count > 0 ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
 		SlateTheme.drawCenteredText(graphics, font, badge, bx + bw / 2, by + 2,
 				count > 0 ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_MUTED);
+	}
 
+	public void renderPopoverOverlay(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			int screenW,
+			int screenH,
+			int mouseX,
+			int mouseY) {
 		if (this.open) {
-			renderPopover(graphics, font, pile, screenW, screenH, mouseX, mouseY);
+			renderPopover(graphics, font, activePile(), screenW, screenH, mouseX, mouseY);
 		}
 	}
 

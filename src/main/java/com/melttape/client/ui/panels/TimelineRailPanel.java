@@ -53,6 +53,7 @@ public final class TimelineRailPanel {
 	private Rect instanceBtnRect = new Rect(0, 0, 0, 0);
 	private Rect worldBtnRect = new Rect(0, 0, 0, 0);
 	private Rect kindBtnRect = new Rect(0, 0, 0, 0);
+	private Rect momentsBtnRect = new Rect(0, 0, 0, 0);
 	private Rect scrollLeftRect = new Rect(0, 0, 0, 0);
 	private Rect scrollRightRect = new Rect(0, 0, 0, 0);
 	private Rect trackBounds = new Rect(0, 0, 0, 0);
@@ -68,6 +69,25 @@ public final class TimelineRailPanel {
 	private double dragStartX;
 	private double dragStartY;
 	private boolean dragThresholdCrossed = false;
+	private Runnable onOpenMomentPreview;
+	private Runnable onToggleMomentPreview;
+	private boolean momentPreviewOpen = false;
+
+	public void setOnOpenMomentPreview(Runnable callback) {
+		this.onOpenMomentPreview = callback;
+	}
+
+	public void setOnToggleMomentPreview(Runnable callback) {
+		this.onToggleMomentPreview = callback;
+	}
+
+	public void setMomentPreviewOpen(boolean open) {
+		this.momentPreviewOpen = open;
+	}
+
+	public Rect momentsBtnRect() {
+		return this.momentsBtnRect;
+	}
 
 	public boolean isSearchFocused() {
 		return this.searchFocused;
@@ -204,9 +224,17 @@ public final class TimelineRailPanel {
 				: (kindFilter == EntryKind.PHOTO ? "melt_tape.filter.kind_photos" : "melt_tape.filter.kind_all");
 		this.kindBtnRect = drawFilterChip(graphics, font, chipX, filterY,
 				Component.translatable(kindKey).getString(), 38, kindFilter != null, mouseX, mouseY);
+		chipX = this.kindBtnRect.right() + 3;
+
+		// Detached Moments preview toggle chip right beside the All/Clips/Photos filter
+		int count = controller.filteredEntries().size();
+		String momLabel = Component.translatable("melt_tape.tab.moments").getString()
+				+ (count > 0 ? " (" + count + ")" : "");
+		this.momentsBtnRect = drawFilterChip(graphics, font, chipX, filterY,
+				momLabel, 76, this.momentPreviewOpen, mouseX, mouseY);
 
 		// Horizontal timeline track on the right of the filter cluster
-		int trackX0 = this.kindBtnRect.right() + 10;
+		int trackX0 = this.momentsBtnRect.right() + 10;
 		int trackX1 = rail.right() - 4;
 		this.trackBounds = new Rect(trackX0, rail.y(), Math.max(40, trackX1 - trackX0), rail.height());
 		int lineY = rail.y() + 8;
@@ -555,9 +583,15 @@ public final class TimelineRailPanel {
 			}
 			if (this.activeFanViewRect.contains(mouseX, mouseY) && !this.fanCardHits.isEmpty()) {
 				String entryId = this.fanCardHits.get(this.fanCardHits.size() - 1).entryId();
-				controller.openMomentsViewForEntry(entryId);
-				if (flipAnimator != null) {
-					flipAnimator.trigger(-1);
+				controller.selectEntry(entryId);
+				if (this.onOpenMomentPreview != null) {
+					this.onOpenMomentPreview.run();
+					JournalSounds.playClick();
+				} else {
+					controller.openMomentsViewForEntry(entryId);
+					if (flipAnimator != null) {
+						flipAnimator.trigger(-1);
+					}
 				}
 				return true;
 			}
@@ -651,6 +685,16 @@ public final class TimelineRailPanel {
 		if (this.kindBtnRect.contains(mouseX, mouseY)) {
 			controller.cycleKindFilter();
 			this.scrollOffset = 0;
+			JournalSounds.playClick();
+			return true;
+		}
+
+		if (this.momentsBtnRect.contains(mouseX, mouseY)) {
+			if (this.onToggleMomentPreview != null) {
+				this.onToggleMomentPreview.run();
+			} else if (this.onOpenMomentPreview != null) {
+				this.onOpenMomentPreview.run();
+			}
 			JournalSounds.playClick();
 			return true;
 		}

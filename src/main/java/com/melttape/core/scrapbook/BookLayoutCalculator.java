@@ -48,6 +48,10 @@ public final class BookLayoutCalculator {
 	}
 
 	public static DraftCLayout calculate(int screenWidth, int screenHeight) {
+		return calculate(screenWidth, screenHeight, 0, 0);
+	}
+
+	public static DraftCLayout calculate(int screenWidth, int screenHeight, int bookOffsetX, int bookOffsetY) {
 		int safeW = Math.max(360, screenWidth);
 		int safeH = Math.max(220, screenHeight);
 
@@ -85,8 +89,14 @@ public final class BookLayoutCalculator {
 		if ((coverW & 1) != 0) {
 			coverW--;
 		}
-		int coverX = (safeW - coverW) / 2;
-		int coverY = coverTop + Math.max(0, (maxCoverH - coverH) / 2);
+		int baseCoverX = (safeW - coverW) / 2;
+		int baseCoverY = coverTop + Math.max(0, (maxCoverH - coverH) / 2);
+		int minCoverX = -coverW + 84;
+		int maxCoverX = safeW - 84;
+		int minCoverY = header.bottom() + 2;
+		int maxCoverY = Math.max(minCoverY, timelineRail.y() - 56);
+		int coverX = Math.max(minCoverX, Math.min(maxCoverX, baseCoverX + bookOffsetX));
+		int coverY = Math.max(minCoverY, Math.min(maxCoverY, baseCoverY + bookOffsetY));
 		Rect bookCover = new Rect(coverX, coverY, coverW, coverH);
 
 		int pagesX = coverX + COVER_INSET + PAGE_STACK_INSET;
@@ -110,6 +120,13 @@ public final class BookLayoutCalculator {
 				spine,
 				rightPage,
 				toolbar);
+	}
+
+	public static boolean isBookDragHandle(DraftCLayout layout, double px, double py) {
+		if (layout == null || !layout.bookCover().contains(px, py)) {
+			return false;
+		}
+		return !layout.leftPage().contains(px, py) && !layout.rightPage().contains(px, py);
 	}
 
 	public static int pageToScreenX(Rect page, double normX) {

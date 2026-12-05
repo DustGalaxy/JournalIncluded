@@ -42,6 +42,8 @@ import com.melttape.core.scrapbook.ScrapbookPage;
 import com.melttape.core.scrapbook.StrokeHitTester;
 import com.melttape.core.scrapbook.StrokePoint;
 import com.melttape.core.scrapbook.StrokeTool;
+import com.melttape.core.scrapbook.TextWrapHelper;
+import com.melttape.core.scrapbook.TextWrapHelper.WrappedLine;
 import com.melttape.core.storage.CustomAssetCatalog;
 import com.melttape.core.storage.CustomAssetCatalog.CustomAsset;
 import com.melttape.core.storage.CustomAssetCatalog.StickerAsset;
@@ -414,6 +416,16 @@ public final class BookCanvasPanel {
 		}
 		SlateTheme.drawPhysicalBook(graphics, layout, coverStyle, paperStyle, ribbonColor);
 
+		// Subtle grip dots on the book spine when hovering the movable cover/spine area
+		boolean hoverBookDrag = allowTooltips && BookLayoutCalculator.isBookDragHandle(layout, mouseX, mouseY);
+		Rect sp = layout.spine();
+		int gripX = sp.x() + sp.width() / 2 - 1;
+		int gripY = sp.y() + 5;
+		int gripCol = hoverBookDrag ? SlateTheme.ACCENT_CYAN : 0x55CBD5E1;
+		for (int g = 0; g < 3; g++) {
+			graphics.fill(gripX, gripY + g * 3, gripX + 2, gripY + g * 3 + 1, gripCol);
+		}
+
 		if (controller.viewMode() == AlbumSessionController.ViewMode.MOMENTS) {
 			renderMomentsViewerSpread(graphics, font, layout, controller, player, musicPlayer, entry, paperStyle, mouseX, mouseY);
 		} else {
@@ -502,8 +514,14 @@ public final class BookCanvasPanel {
 		boolean allowEdgeTooltips = allowTooltips
 				&& !this.stickerPickerOpen
 				&& !this.badgeStylePicker.isOpen()
-				&& !this.inkColorPicker.isOpen();
+				&& !this.frameStylePicker.isOpen()
+				&& !this.inkColorPicker.isOpen()
+				&& !this.deskNotesPileWidget.isOpen();
 		this.styleBookmarkDrawer.renderDrawer(graphics, font, layout, controller, allowEdgeTooltips, mouseX, mouseY);
+		if (controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK) {
+			this.deskNotesPileWidget.renderPileIcon(
+					graphics, font, layout, graphics.guiWidth(), graphics.guiHeight(), allowEdgeTooltips, mouseX, mouseY);
+		}
 
 		if (this.inkColorPicker.isOpen()) {
 			this.inkColorPicker.render(graphics, font, layout, mouseX, mouseY);
@@ -517,8 +535,10 @@ public final class BookCanvasPanel {
 		if (this.frameStylePicker.isOpen()) {
 			this.frameStylePicker.render(graphics, font, controller, layout, player, mouseX, mouseY);
 		}
-		if (controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK) {
-			this.deskNotesPileWidget.render(graphics, font, layout, graphics.guiWidth(), graphics.guiHeight(), mouseX, mouseY);
+		if (controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK
+				&& this.deskNotesPileWidget.isOpen()) {
+			this.deskNotesPileWidget.renderPopoverOverlay(
+					graphics, font, graphics.guiWidth(), graphics.guiHeight(), mouseX, mouseY);
 		}
 
 		if (allowTooltips && !this.inkColorPicker.isOpen() && !this.stickerPickerOpen
@@ -717,21 +737,10 @@ public final class BookCanvasPanel {
 			int mouseX,
 			int mouseY) {
 		this.storyBookmarkHits.clear();
+		this.allStoriesTabRect = new Rect(0, 0, 0, 0);
 		int lx = bookCover.x() + 12;
 		int maxX = bookCover.x() + bookCover.width() / 2 - 4;
 		int baseY = bookCover.y() - 10;
-
-		// Dedicated "Moments" viewer tab + Story Book tabs
-		String allLabel = SlateTheme.ellipsize(font, Component.translatable("melt_tape.tab.moments"), 46);
-		int allW = font.width(allLabel) + 8;
-		boolean allActive = controller.viewMode() == AlbumSessionController.ViewMode.MOMENTS;
-		int allY = allActive ? baseY - 2 : baseY;
-		int allH = bookCover.y() - allY + 1;
-		this.allStoriesTabRect = new Rect(lx, allY, allW, allH);
-		graphics.fill(lx, allY, lx + allW, bookCover.y() + 1, allActive ? 0xFF334155 : 0xCC1E293B);
-		graphics.outline(lx, allY, allW, allH, allActive ? 0xFFFFFFFF : 0x66CBD5E1);
-		graphics.text(font, allLabel, lx + 4, allY + 2, allActive ? 0xFFFFFFFF : 0xFFCBD5E1, true);
-		lx += allW + 3;
 
 		List<StoryCollection> stories = controller.stories();
 		for (int i = 0; i < Math.min(4, stories.size()); i++) {
@@ -1402,15 +1411,15 @@ public final class BookCanvasPanel {
 	private void renderTextWidget(GuiGraphicsExtractor graphics, Font font, Rect box, CanvasWidget widget, PaperStyle paper) {
 		SlateTheme.drawCard(graphics, box.x(), box.y(), box.width(), box.height(), paper.cardBg(), paper.borderColor());
 		String text = widget.properties.getOrDefault("text", "Note");
-		List<FormattedCharSequence> lines = font.split(Component.literal(text), Math.max(16, box.width() - 8));
+		List<WrappedLine> lines = TextWrapHelper.wrap(text, Math.max(16, box.width() - 8), font::width);
 		int textY = box.y() + 4;
 		boolean shadow = !paper.isLight();
-		for (FormattedCharSequence line : lines) {
+		for (WrappedLine line : lines) {
 			if (textY + font.lineHeight > box.bottom() - 2) {
 				break;
 			}
-			graphics.text(font, line, box.x() + 4, textY, paper.textPrimary(), shadow);
-			textY += font.lineHeight + 1;
+			graphics.text(font, line.text(), box.x() + 4, textY, paper.textPrimary(), shadow);
+			textY += font.lineHeight + 2;
 		}
 	}
 
@@ -1684,13 +1693,8 @@ public final class BookCanvasPanel {
 		if (this.frameStylePicker.isOpen()) {
 			return this.frameStylePicker.mouseClicked(mouseX, mouseY, button, controller, player);
 		}
-		if (button == InputConstants.MOUSE_BUTTON_LEFT
-				&& this.armorBadgeRenderer.badgeRect().contains(mouseX, mouseY)) {
-			this.armorBadgeRenderer.togglePinned();
-			JournalSounds.playClick();
-			return true;
-		}
 		if (controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK
+				&& this.deskNotesPileWidget.isOpen()
 				&& this.deskNotesPileWidget.mouseClicked(mouseX, mouseY, button, controller)) {
 			return true;
 		}
@@ -1791,6 +1795,17 @@ public final class BookCanvasPanel {
 				}
 			}
 			this.stickerPickerOpen = false;
+			return true;
+		}
+
+		if (button == InputConstants.MOUSE_BUTTON_LEFT
+				&& this.armorBadgeRenderer.badgeRect().contains(mouseX, mouseY)) {
+			this.armorBadgeRenderer.togglePinned();
+			JournalSounds.playClick();
+			return true;
+		}
+		if (controller.viewMode() == AlbumSessionController.ViewMode.STORY_BOOK
+				&& this.deskNotesPileWidget.mouseClicked(mouseX, mouseY, button, controller)) {
 			return true;
 		}
 
@@ -2259,7 +2274,7 @@ public final class BookCanvasPanel {
 								box,
 								controller.activePaperStyle(),
 								widget.properties.getOrDefault("text", ""),
-								240,
+								multiline ? 600 : 64,
 								multiline,
 								nextText -> controller.updateWidgetText(targetPage, widget.id, nextText));
 					}
@@ -2526,7 +2541,7 @@ public final class BookCanvasPanel {
 							box,
 							controller.activePaperStyle(),
 							widget.properties.getOrDefault("text", ""),
-							240,
+							"sticker".equals(widget.typeId) ? 64 : 600,
 							!"sticker".equals(widget.typeId),
 							nextText -> controller.updateWidgetText(pageIndex, widget.id, nextText))));
 		}
@@ -2688,7 +2703,7 @@ public final class BookCanvasPanel {
 							new Rect(x, y, 130, 52),
 							controller.activePaperStyle(),
 							"",
-							240,
+							600,
 							true,
 							text -> {
 								if (!text.isBlank()) {
