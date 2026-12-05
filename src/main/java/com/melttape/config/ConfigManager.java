@@ -17,8 +17,8 @@ import org.slf4j.LoggerFactory;
  * Handles loading and saving {@link MeltTapeConfig} to JSON on disk with resilient fallback.
  */
 public final class ConfigManager {
-	public static final String CONFIG_FILE_NAME = "melt_tape.json";
-	private static final Logger LOGGER = LoggerFactory.getLogger("melt_tape");
+	public static final String CONFIG_FILE_NAME = "journal_included.json";
+	private static final Logger LOGGER = LoggerFactory.getLogger("journal_included");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
 	private final Path configPath;

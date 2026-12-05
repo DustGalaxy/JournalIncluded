@@ -29,7 +29,7 @@ import org.slf4j.LoggerFactory;
  * Cross-instance file-system library storing Melt Tape entries, scrapbook books, stories, and custom assets.
  */
 public final class CrossInstanceLibrary {
-	private static final Logger LOGGER = LoggerFactory.getLogger("melt_tape");
+	private static final Logger LOGGER = LoggerFactory.getLogger("journal_included");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static final Type STORY_LIST_TYPE = new TypeToken<List<StoryCollection>>() {}.getType();
 	private static final Pattern SAFE_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]{1,64}$");
@@ -55,7 +55,7 @@ public final class CrossInstanceLibrary {
 	}
 
 	public static Path defaultRootDir() {
-		return Path.of(System.getProperty("user.home"), "MeltTape");
+		return Path.of(System.getProperty("user.home"), "JournalIncluded");
 	}
 
 	public Path rootDir() {

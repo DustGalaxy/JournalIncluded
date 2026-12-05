@@ -372,7 +372,7 @@ public final class McCompat {
 				translationKey,
 				InputConstants.Type.KEYSYM,
 				keyCode,
-				"key.category.melt_tape.controls"));*/
+				"category.melt_tape.controls"));*/
 		//? }
 	}
 
@@ -402,7 +402,7 @@ public final class McCompat {
 			java.util.function.Function<Minecraft, Component> statusSupplier) {
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
 				//? if >=26.1 {
-				dispatcher.register(ClientCommands.literal("melttape")
+				dispatcher.register(ClientCommands.literal("journal")
 						.then(ClientCommands.literal("clip").executes(context -> {
 							Minecraft client = context.getSource().getClient();
 							client.execute(() -> onTriggerClip.accept(client));
@@ -435,7 +435,7 @@ public final class McCompat {
 							return 1;
 						}))
 				//? } else {
-				/*dispatcher.register(ClientCommandManager.literal("melttape")
+				/*dispatcher.register(ClientCommandManager.literal("journal")
 						.then(ClientCommandManager.literal("clip").executes(context -> {
 							Minecraft client = context.getSource().getClient();
 							client.execute(() -> onTriggerClip.accept(client));

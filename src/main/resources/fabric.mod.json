@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "id": "melt_tape",
+  "id": "journal_included",
   "version": "${version}",
-  "name": "Melt Tape",
+  "name": "Journal Included",
   "description": "Cross-instance instant clip recorder and living adventure scrapbook with timelines, stories, and addon support.",
   "authors": [
     "DustGalaxy"
   ],
   "contact": {
-    "homepage": "https://github.com/DustGalaxy/MeltTape",
-    "sources": "https://github.com/DustGalaxy/MeltTape",
-    "issues": "https://github.com/DustGalaxy/MeltTape/issues"
+    "homepage": "https://github.com/DustGalaxy/JournalIncluded",
+    "sources": "https://github.com/DustGalaxy/JournalIncluded",
+    "issues": "https://github.com/DustGalaxy/JournalIncluded/issues"
   },
   "license": "MIT",
-  "icon": "assets/melt_tape/icon.png",
+  "icon": "assets/journal_included/icon.png",
   "environment": "client",
   "entrypoints": {
     "client": [
@@ -21,7 +21,7 @@
     ]
   },
   "mixins": [
-    "melt_tape.mixins.json"
+    "journal_included.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=0.18.0",

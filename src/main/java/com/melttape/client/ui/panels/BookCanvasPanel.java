@@ -2890,7 +2890,7 @@ public final class BookCanvasPanel {
 	private static void exportStoryBundle(AlbumSessionController controller, StoryCollection story) {
 		try {
 			String safe = story.title == null || story.title.isBlank() ? story.id : story.title.replaceAll("[^a-zA-Z0-9_-]", "_");
-			Path out = controller.library().exportsDir().resolve(safe + ".melttape");
+			Path out = controller.library().exportsDir().resolve(safe + ".journal");
 			StoryBundleArchive.ExportResult res = StoryBundleArchive.exportStory(controller.library(), story, out);
 			JournalSounds.playPlaceWidget();
 			Minecraft mc = Minecraft.getInstance();

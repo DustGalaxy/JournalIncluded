@@ -19,8 +19,8 @@ class LocalizationParityTest {
 
 	@Test
 	void englishAndRussianLocalizationsHaveIdenticalKeysAndNonEmptyValues() throws Exception {
-		Map<String, String> en = loadLang("assets/melt_tape/lang/en_us.json");
-		Map<String, String> ru = loadLang("assets/melt_tape/lang/ru_ru.json");
+		Map<String, String> en = loadLang("assets/journal_included/lang/en_us.json");
+		Map<String, String> ru = loadLang("assets/journal_included/lang/ru_ru.json");
 
 		assertFalse(en.isEmpty(), "en_us.json must not be empty");
 		assertEquals(en.keySet(), ru.keySet(), "en_us.json and ru_ru.json must contain identical keys");

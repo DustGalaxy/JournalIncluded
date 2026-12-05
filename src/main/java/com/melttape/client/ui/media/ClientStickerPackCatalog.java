@@ -42,7 +42,7 @@ import org.slf4j.LoggerFactory;
 public final class ClientStickerPackCatalog {
 	private static final Logger LOGGER = LoggerFactory.getLogger(MeltTapeClientMod.MOD_ID);
 	private static final Gson GSON = new Gson();
-	private static final String RESOURCE_PREFIX = "melt_tape/stickers/";
+	private static final String RESOURCE_PREFIX = "journal_included/stickers/";
 
 	private static final class ResourcePackMeta {
 		String name;
@@ -141,11 +141,11 @@ public final class ClientStickerPackCatalog {
 		ResourceManager rm = mc.getResourceManager();
 		//? if >=1.21.11 {
 		Map<Identifier, Resource> resources = rm.listResources(
-				"melt_tape/stickers",
+				"journal_included/stickers",
 				id -> id.getPath().toLowerCase(Locale.ROOT).endsWith(".png"));
 		//? } else {
 		/*Map<ResourceLocation, Resource> resources = rm.listResources(
-				"melt_tape/stickers",
+				"journal_included/stickers",
 				id -> id.getPath().toLowerCase(Locale.ROOT).endsWith(".png"));*/
 		//? }
 		if (resources.isEmpty()) {

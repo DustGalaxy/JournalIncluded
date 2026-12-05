@@ -17,7 +17,7 @@ plugins {
     id("dev.kikugie.stonecutter")
 }
 
-rootProject.name = "melt_tape"
+rootProject.name = "journal_included"
 
 stonecutter {
     create(rootProject) {

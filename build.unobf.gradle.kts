@@ -25,7 +25,7 @@ repositories {
 fabricApi {
     configureTests {
         createSourceSet = true
-        modId = "melt_tape-gametest"
+        modId = "journal_included-gametest"
         enableGameTests = false
         enableClientGameTests = true
         eula = true
@@ -46,7 +46,7 @@ tasks.processResources {
     inputs.property("mc_dep", mcDep)
     inputs.property("java_version", javaVersion)
 
-    filesMatching(listOf("fabric.mod.json", "melt_tape.mixins.json")) {
+    filesMatching(listOf("fabric.mod.json", "journal_included.mixins.json")) {
         expand(
             mapOf(
                 "version" to project.version,

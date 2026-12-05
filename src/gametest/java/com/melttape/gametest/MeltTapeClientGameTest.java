@@ -88,6 +88,9 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 
 				var cfg = MeltTapeClientMod.configManager().config();
 				cfg.libraryPath = finalLib.toString();
+				cfg.lastBookShelved = false;
+				cfg.lastOpenedStoryId = "";
+				cfg.lastOpenedSpreadIndex = 0;
 				cfg.defaultBookCover = BookCoverStyle.LEATHER;
 				cfg.defaultPaperStyle = PaperStyle.PARCHMENT;
 				MeltTapeClientMod.applyAndSaveTheme(UiTheme.DARK_SLATE);
@@ -390,7 +393,7 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			context.waitTicks(2);
 
 			Rect starterTab = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
-					.bookPanel().stickerPackTabRect("res:melt_tape:starter").orElseThrow());
+					.bookPanel().stickerPackTabRect("res:journal_included:starter").orElseThrow());
 			clickGui(input, guiScale, starterTab.x() + starterTab.width() / 2,
 					starterTab.y() + starterTab.height() / 2);
 			context.waitTicks(4);
@@ -408,7 +411,7 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 				MeltTapeScreen screen = (MeltTapeScreen) mc.gui.screen();
 				CanvasWidget starterWidget = screen.controller().activeBook().page(0).widgets.stream()
 						.filter(w -> "sticker".equals(w.typeId)
-								&& w.properties.getOrDefault("assetId", "").startsWith("res:melt_tape:"))
+								&& w.properties.getOrDefault("assetId", "").startsWith("res:journal_included:"))
 						.findFirst()
 						.orElseThrow();
 				int wx = BookLayoutCalculator.pageToScreenX(layout.leftPage(), starterWidget.x);
@@ -569,7 +572,7 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 				MeltTapeScreen screen = (MeltTapeScreen) mc.gui.screen();
 				CanvasWidget w = screen.controller().activeBook().page(0).widgets.stream()
 						.filter(cand -> "sticker".equals(cand.typeId)
-								&& cand.properties.getOrDefault("assetId", "").startsWith("res:melt_tape:"))
+								&& cand.properties.getOrDefault("assetId", "").startsWith("res:journal_included:"))
 						.findFirst().orElseThrow();
 				int cx = BookLayoutCalculator.pageToScreenX(layout.leftPage(), w.x + w.width / 2.0);
 				int cy = BookLayoutCalculator.pageToScreenY(layout.leftPage(), w.y + w.height / 2.0);
@@ -585,7 +588,7 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			boolean bledPastLeftEdge = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
 					.controller().activeBook().page(0).widgets.stream()
 					.filter(cand -> "sticker".equals(cand.typeId)
-							&& cand.properties.getOrDefault("assetId", "").startsWith("res:melt_tape:"))
+							&& cand.properties.getOrDefault("assetId", "").startsWith("res:journal_included:"))
 					.anyMatch(w -> w.x < 0.0));
 			if (!bledPastLeftEdge) {
 				throw new AssertionError("Expected edge-bleed widget drag to allow negative x on page");

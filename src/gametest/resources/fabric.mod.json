@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "melt_tape-gametest",
+  "id": "journal_included-gametest",
   "version": "1.0.0",
-  "name": "Melt Tape GameTests",
+  "name": "Journal Included GameTests",
   "environment": "client",
   "entrypoints": {
     "fabric-client-gametest": [
@@ -10,7 +10,7 @@
     ]
   },
   "depends": {
-    "melt_tape": "*",
+    "journal_included": "*",
     "fabric-client-gametest-api-v1": "*"
   }
 }

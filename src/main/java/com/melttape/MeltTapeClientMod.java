@@ -28,8 +28,8 @@ import org.slf4j.LoggerFactory;
  * Client entrypoint for Melt Tape.
  */
 public final class MeltTapeClientMod implements ClientModInitializer {
-	public static final String MOD_ID = "melt_tape";
-	public static final String ADDON_ENTRYPOINT = "melt_tape_addon";
+	public static final String MOD_ID = "journal_included";
+	public static final String ADDON_ENTRYPOINT = "journal_included_addon";
 	private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
 	private static ConfigManager configManager;

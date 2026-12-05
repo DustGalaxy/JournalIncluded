@@ -968,7 +968,13 @@ public final class MeltTapeScreen extends Screen {
 			return;
 		}
 		List<Path> bundles = files.stream()
-				.filter(p -> p != null && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".melttape"))
+				.filter(p -> {
+					if (p == null) {
+						return false;
+					}
+					String lower = p.getFileName().toString().toLowerCase(Locale.ROOT);
+					return lower.endsWith(".journal") || lower.endsWith(".melttape");
+				})
 				.toList();
 		if (!bundles.isEmpty()) {
 			for (Path bundle : bundles) {
