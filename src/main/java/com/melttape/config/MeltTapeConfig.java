@@ -38,6 +38,10 @@ public final class MeltTapeConfig {
 	public static final int MAX_COOLDOWN_SECONDS = 300;
 	public static final int DEFAULT_COOLDOWN_SECONDS = 60;
 
+	public static final float MIN_BOOK_SCALE = 0.55f;
+	public static final float MAX_BOOK_SCALE = 1.25f;
+	public static final float DEFAULT_BOOK_SCALE = 1.0f;
+
 	public UiTheme uiTheme = UiTheme.DARK_SLATE;
 	public BookCoverStyle defaultBookCover = BookCoverStyle.LEATHER;
 	public PaperStyle defaultPaperStyle = PaperStyle.PARCHMENT;
@@ -66,6 +70,8 @@ public final class MeltTapeConfig {
 	public boolean signDwellPromptEnabled = true;
 	public boolean spyglassCameraEnabled = false;
 	public String ffmpegPath = "";
+	public float bookScaleW = DEFAULT_BOOK_SCALE;
+	public float bookScaleH = DEFAULT_BOOK_SCALE;
 	public Set<String> excludedWorlds = new LinkedHashSet<>();
 	public Set<String> includedWorlds = new LinkedHashSet<>();
 
@@ -101,6 +107,8 @@ public final class MeltTapeConfig {
 		} else {
 			this.jpegQuality = Math.max(MIN_JPEG_QUALITY, Math.min(MAX_JPEG_QUALITY, this.jpegQuality));
 		}
+		this.bookScaleW = clampFloat(this.bookScaleW, MIN_BOOK_SCALE, MAX_BOOK_SCALE, DEFAULT_BOOK_SCALE);
+		this.bookScaleH = clampFloat(this.bookScaleH, MIN_BOOK_SCALE, MAX_BOOK_SCALE, DEFAULT_BOOK_SCALE);
 
 		this.excludedWorlds = sanitizeWorldSet(this.excludedWorlds);
 		this.includedWorlds = sanitizeWorldSet(this.includedWorlds);
@@ -113,6 +121,13 @@ public final class MeltTapeConfig {
 	}
 
 	private static int clampInt(int value, int min, int max) {
+		return Math.max(min, Math.min(max, value));
+	}
+
+	private static float clampFloat(float value, float min, float max, float fallback) {
+		if (Float.isNaN(value) || Float.isInfinite(value)) {
+			return fallback;
+		}
 		return Math.max(min, Math.min(max, value));
 	}
 

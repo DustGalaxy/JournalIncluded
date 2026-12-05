@@ -282,5 +282,11 @@
   "melt_tape.advancement.done": "Done",
   "melt_tape.command.status": "Melt Tape — Buffered frames: %s | Saved memories: %s | FFmpeg: %s",
   "melt_tape.status.available": "FFmpeg Ready",
-  "melt_tape.status.missing": "Not installed"
+  "melt_tape.status.missing": "Not installed",
+  "melt_tape.bookshelf.title": "Bookshelf",
+  "melt_tape.bookshelf.search": "Search books...",
+  "melt_tape.bookshelf.new_book": "New Book",
+  "melt_tape.bookshelf.empty": "No matching books",
+  "melt_tape.bookshelf.drop_hint": "Drop to shelve book",
+  "melt_tape.bookshelf.pages": "%s pp."
 }

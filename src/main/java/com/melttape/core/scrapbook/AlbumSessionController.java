@@ -15,8 +15,10 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -64,6 +66,7 @@ public final class AlbumSessionController {
 	private List<ScrapbookEntryMetadata> allEntries = List.of();
 	private List<ScrapbookEntryMetadata> filteredEntries = List.of();
 	private List<StoryCollection> stories = new ArrayList<>();
+	private final Map<String, Integer> storyPageCounts = new LinkedHashMap<>();
 	private List<WorldSource> distinctWorlds = List.of();
 	private List<InstanceSource> distinctInstances = List.of();
 
@@ -105,6 +108,7 @@ public final class AlbumSessionController {
 		try {
 			this.allEntries = this.library.listAllEntries();
 			this.stories = new ArrayList<>(this.library.loadStories());
+			refreshStoryPageCounts();
 			this.distinctWorlds = TimelineQuery.extractDistinctWorlds(this.allEntries);
 			this.distinctInstances = TimelineQuery.extractDistinctInstances(this.allEntries);
 			recomputeFilteredEntries();
@@ -237,6 +241,7 @@ public final class AlbumSessionController {
 			}
 			try {
 				this.library.saveStoryBook(this.activeStoryBookId, this.activeBook);
+				this.storyPageCounts.put(this.activeStoryBookId, this.activeBook.pageCount());
 				this.dirty = false;
 			} catch (IOException ex) {
 				LOGGER.warn("Failed to save story book {}", this.activeStoryBookId, ex);
@@ -268,6 +273,45 @@ public final class AlbumSessionController {
 
 	public List<StoryCollection> stories() {
 		return List.copyOf(this.stories);
+	}
+
+	public int storyPageCount(String storyId) {
+		if (storyId == null || storyId.isBlank()) {
+			return 2;
+		}
+		if (this.viewMode == ViewMode.STORY_BOOK && Objects.equals(this.activeStoryBookId, storyId)) {
+			return Math.max(1, this.activeBook.pageCount());
+		}
+		return this.storyPageCounts.getOrDefault(storyId, 2);
+	}
+
+	public BookCoverStyle coverStyleForStory(StoryCollection story) {
+		if (story != null && story.coverStyle != null && !story.coverStyle.isBlank()) {
+			return BookCoverStyle.fromId(story.coverStyle);
+		}
+		return config().defaultBookCover;
+	}
+
+	public PaperStyle paperStyleForStory(StoryCollection story) {
+		if (story != null && story.paperStyle != null && !story.paperStyle.isBlank()) {
+			return PaperStyle.fromId(story.paperStyle);
+		}
+		return config().defaultPaperStyle;
+	}
+
+	private void refreshStoryPageCounts() {
+		this.storyPageCounts.clear();
+		for (StoryCollection story : this.stories) {
+			if (story == null || story.id == null || story.id.isBlank()) {
+				continue;
+			}
+			try {
+				CanvasBook book = this.library.loadStoryBook(story);
+				this.storyPageCounts.put(story.id, Math.max(1, book.pageCount()));
+			} catch (IOException ex) {
+				this.storyPageCounts.put(story.id, 2);
+			}
+		}
 	}
 
 	public List<WorldSource> distinctWorlds() {
@@ -1315,17 +1359,6 @@ public final class AlbumSessionController {
 			this.dirty = false;
 			openMomentsView();
 		}
-	}
-
-	public int storyPageCount(String storyId) {
-		if (this.viewMode == ViewMode.STORY_BOOK && Objects.equals(this.activeStoryBookId, storyId)) {
-			return this.activeBook.pageCount();
-		}
-		Optional<StoryCollection> storyOpt = findStory(storyId);
-		if (storyOpt.isEmpty()) {
-			return 2;
-		}
-		return Math.max(2, ((Math.max(1, storyOpt.get().entryIds.size()) + 1) / 2) * 2);
 	}
 
 	public boolean deleteSelectedEntry() {

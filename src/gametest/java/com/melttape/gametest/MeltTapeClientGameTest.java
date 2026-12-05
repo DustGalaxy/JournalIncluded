@@ -146,12 +146,18 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
 			context.waitTicks(2);
 
-			// Open "End Trip" Story Book (separate 3rd entity with its own multi-page CanvasBook)
-			Rect endStoryTab = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
-					.bookPanel().storyTabRect("story_end").orElseThrow());
-			clickGui(input, guiScale, endStoryTab.x() + endStoryTab.width() / 2,
-					endStoryTab.y() + endStoryTab.height() / 2);
-			context.waitTicks(4);
+			// Open slide-out Bookshelf, capture it open, and select "End Trip" Story Book from its wooden shelf
+			context.runOnClient(mc -> ((MeltTapeScreen) mc.gui.screen()).bookshelfDrawer().setPinned(true));
+			context.waitTicks(8);
+			captureClean(context, input, guiScale, "19-melttape-bookshelf-open");
+			Rect endStorySpine = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.bookshelfDrawer().bookSpineRect("story_end").orElseThrow());
+			clickGui(input, guiScale, endStorySpine.x() + endStorySpine.width() / 2,
+					endStorySpine.y() + endStorySpine.height() / 2);
+			context.runOnClient(mc -> ((MeltTapeScreen) mc.gui.screen()).bookshelfDrawer().setPinned(false));
+			input.setCursorPos((layout.bookCover().x() + layout.bookCover().width() / 2.0) * guiScale,
+					(layout.bookCover().y() + layout.bookCover().height() / 2.0) * guiScale);
+			context.waitTicks(8);
 			recordVideoBeat(context, "06_story_book", 2);
 
 			// Scene 2: Enter Edit mode + Freehand Pen drawing on right page

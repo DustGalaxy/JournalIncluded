@@ -397,7 +397,10 @@ public final class BookCanvasPanel {
 				: (entry != null ? entry.id : "");
 		player.syncActiveEntry(textureContext);
 
-		renderStoryBookmarks(graphics, font, layout.bookCover(), controller, mouseX, mouseY);
+		// Top story tabs migrated to the slide-out BookshelfDrawer; keep book top edge clean
+		this.storyBookmarkHits.clear();
+		this.allStoriesTabRect = new Rect(0, 0, 0, 0);
+		this.newStoryTabRect = new Rect(0, 0, 0, 0);
 
 		BookCoverStyle coverStyle = controller.activeCoverStyle();
 		PaperStyle paperStyle = controller.activePaperStyle();
