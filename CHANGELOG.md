@@ -1,11 +1,13 @@
 # Changelog
 
-## [1.0.0] - 2026-12-02
+## [1.0.0] - 2026-12-05
 
 ### Added
-- **Cross-Instance Library (`~/MeltTape/`)**: Unified storage for photos (`photo.png`), rolling `.sbclip` clips (`MTCL` v1), 2-page scrapbook layouts (`book.json`), Story collections (`stories.json`), and custom PNG assets (`assets/stickers/`, `assets/frames/`).
-- **Capture Pipeline**: Rolling pre-roll + post-roll clip buffer, `PRE_HUD` / `POST_HUD` capture modes, Spyglass Camera mode, Auto-Moment detection (`clutch`, `dimension`, `advancement`, `boss`), keybinds (`J`, `F8`, `F9`), and `/melttape` client commands.
-- **Windowless Diegetic Journal UI**: Centered physical 2-page open book over the live world with decoupled `UiTheme` (7 presets), `BookCoverStyle` (5 covers), and `PaperStyle` (6 paper textures), cloth Story index tabs, right-edge Quill & ink-tool tabs, curled page-turn corners, 220ms page-flip animation, and Minecraft book/paper sound effects.
-- **Bottom Horizontal Timeline & Focus Fan**: Frameless search and favorites filters with a horizontal chronological dot-line and floating 3-card tilted Polaroid Focus Fan.
-- **Interactive Scrapbook Widgets**: Visual widget rotation with rotation-aware hit-testing, anchor-aware 4-corner resizing, held item chips with tooltips, collapsible book & crosshair sign PiP notes, hand-drawn arrows, inline text/title/story editing, page music playback (`SoundManager`), and async MP4/GIF export via FFmpeg.
-- **Localization & Verification**: Full English (`en_us`) and Russian (`ru_ru`) translations backed by JUnit 5 unit tests and automated `1280×720` Fabric Client GameTest verification.
+- **Multi-Version Fabric Support (Stonecutter)**: Targets Minecraft `1.21.1`, `1.21.11`, and `26.3` sharing one unified cross-instance `~/MeltTape/` memory library.
+- **Cross-Instance Library (`~/MeltTape/`)**: Unified storage for photos (`photo.png`), rolling `.sbclip` clips (`MTCL` v1), 2-page scrapbook layouts (`book.json`), Story collections (`stories.json`), Desk Notes (`desk_notes.json`), and deduplicated SHA-256 `embedded/` asset snapshots.
+- **Capture Pipeline & Spyglass Camera**: Rolling pre-roll + post-roll clip buffer (`10–60 FPS`), `PRE_HUD` / `POST_HUD` capture modes, centered Spyglass Viewfinder HUD with compass/FPS readout and shutter flash/sound, keybinds (`J`, `F8`, `F9`, `K`), and `/melttape` client commands.
+- **Auto-Moments & Mod-Aware Advancement Filter**: Automatic triggers for Advancements (`Key Milestones`, `Goals & Challenges`, `All Advancements`, `Custom` presets + live modded advancement tree filter), Deaths, Clutch (`< 2❤`), Dimension travel, and Boss / Raid kills.
+- **Physical 2-Page Scrapbook, Bookshelf & Animations**: Slide-out multi-tier Bookshelf Drawer with physical book ownership and 3D cover open/close animations, movable & resizable desk book with spring-damped pickup lift and inertia tilt, 3D spine-foreshortened page flip, 5 covers, 6 papers, and 7 UI themes.
+- **Vanilla Book & Sign Integration**: Capture buttons inside vanilla book/sign screens + world sign dwell prompt (`[K]`), Desk Notes Pile, collapsible multi-page PiP mini-books and double-sided signs, and 100% client-side Survival export back to an unsigned (or optionally signed) Book and Quill.
+- **Custom Assets, 3D Moment Gear & Sharing**: Drag-and-drop `.png` / `.zip` / `.melttape` import, visual Frame Picker (8 built-in + custom PNG frames), 6 Item Badge styles, 3D Moment Gear armor/skin micro-badge, 1-click full-spread & card PNG export, and async MP4/GIF export via FFmpeg (with 1-drop FFmpeg setup).
+- **Localization & Verification**: Full English (`en_us`) and Russian (`ru_ru`) translations verified with JUnit 5 tests and automated `26.3` Fabric Client GameTests.
