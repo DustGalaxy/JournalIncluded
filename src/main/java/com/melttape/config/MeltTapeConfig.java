@@ -66,7 +66,7 @@ public final class MeltTapeConfig {
 	public Set<String> includedAdvancements = new LinkedHashSet<>();
 	public Set<String> excludedAdvancements = new LinkedHashSet<>();
 	public boolean captureSoundEnabled = true;
-	public boolean captureFlashEnabled = true;
+	public boolean captureFlashEnabled = false;
 	public boolean signDwellPromptEnabled = true;
 	public boolean spyglassCameraEnabled = false;
 	public String ffmpegPath = "";
@@ -119,6 +119,7 @@ public final class MeltTapeConfig {
 		this.excludedWorlds = sanitizeWorldSet(this.excludedWorlds);
 		this.includedWorlds = sanitizeWorldSet(this.includedWorlds);
 		this.disabledAddons = sanitizeWorldSet(this.disabledAddons);
+		this.captureFlashEnabled = false;
 		if (this.advancementPreset == null) {
 			this.advancementPreset = AdvancementTriggerPreset.KEY_MILESTONES;
 		}

@@ -114,7 +114,8 @@ public final class ImageScaler {
 				: Math.max(0.30f, Math.min(0.98f, quality));
 
 		BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-		image.setRGB(0, 0, width, height, argb, 0, width);
+		int[] dst = ((java.awt.image.DataBufferInt) image.getRaster().getDataBuffer()).getData();
+		System.arraycopy(argb, 0, dst, 0, width * height);
 
 		Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
 		if (!writers.hasNext()) {

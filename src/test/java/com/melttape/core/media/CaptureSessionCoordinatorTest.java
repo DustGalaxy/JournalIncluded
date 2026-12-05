@@ -114,4 +114,57 @@ class CaptureSessionCoordinatorTest {
 			assertEquals(4, library.listAllEntries().size());
 		}
 	}
+
+	@Test
+	void supportsSixtyFpsNanosPacingWithJitterAndPreservesOrder() throws Exception {
+		CrossInstanceLibrary library = new CrossInstanceLibrary(this.tempDir.resolve("MeltTape60"));
+		MeltTapeConfig cfg = new MeltTapeConfig();
+		cfg.maxWidth = 64;
+		cfg.maxHeight = 64;
+		cfg.targetFps = 60;
+		cfg.postSeconds = 0;
+
+		CaptureSessionCoordinator.CaptureContext context = new CaptureSessionCoordinator.CaptureContext(
+				new WorldSource("sp_60", "60FPS World", false, ""),
+				"minecraft:overworld",
+				"minecraft:plains",
+				"60FPS World");
+
+		int[] abgr = new int[32 * 24];
+		Arrays.fill(abgr, 0xFF3399CC);
+
+		try (CaptureSessionCoordinator coordinator = new CaptureSessionCoordinator(library, cfg)) {
+			long t0 = 1_000_000_000L;
+			assertTrue(coordinator.shouldCaptureFrameNanos(t0, 60));
+			// 8 ms is too soon for 60 FPS -> skipped
+			assertFalse(coordinator.shouldCaptureFrameNanos(t0 + 8_000_000L, 60));
+			// 15.8 ms (slightly under 16.67 ms due to VSync jitter) -> accepted!
+			assertTrue(coordinator.shouldCaptureFrameNanos(t0 + 15_800_000L, 60));
+			// Next frame at ~33.33 ms from t0 -> accepted!
+			assertTrue(coordinator.shouldCaptureFrameNanos(t0 + 33_300_000L, 60));
+
+			for (int i = 0; i < 6; i++) {
+				assertTrue(coordinator.submitRawFrameForBuffer(
+						abgr, 32, 24, 1_000L + i * 17L, cfg, context, null));
+			}
+			long deadline = System.currentTimeMillis() + 3_000L;
+			while (coordinator.bufferedFrameCount() < 6 && System.currentTimeMillis() < deadline) {
+				Thread.sleep(10L);
+			}
+			assertEquals(6, coordinator.bufferedFrameCount());
+
+			CompletableFuture<CaptureSessionCoordinator.SavedMediaResult> future = new CompletableFuture<>();
+			coordinator.triggerInstantClip(1_100L, 0, 60, context, future::complete);
+			CaptureSessionCoordinator.SavedMediaResult result = future.get(5, TimeUnit.SECONDS);
+			assertEquals(6, result.frameCount());
+			try (SbClipCodec.SbClipReader reader = new SbClipCodec.SbClipReader(result.mediaPath())) {
+				long prevTs = -1L;
+				for (int i = 0; i < reader.frameCount(); i++) {
+					long ts = reader.readFrame(i).timestampMs();
+					assertTrue(ts >= prevTs, "Frame timestamps must remain monotonic");
+					prevTs = ts;
+				}
+			}
+		}
+	}
 }

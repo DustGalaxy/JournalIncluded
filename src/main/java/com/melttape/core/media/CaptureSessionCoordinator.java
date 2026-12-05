@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -36,8 +37,8 @@ import org.slf4j.LoggerFactory;
  * and persisting captured photos and {@code .sbclip} recordings to {@link CrossInstanceLibrary}.
  */
 public final class CaptureSessionCoordinator implements AutoCloseable {
-	public static final long DEFAULT_RING_MEMORY_BYTES = 128L * 1024L * 1024L;
-	private static final int MAX_PENDING_ENCODES = 4;
+	public static final long DEFAULT_RING_MEMORY_BYTES = 256L * 1024L * 1024L;
+	private static final int MAX_PENDING_ENCODES = 12;
 	private static final int THUMB_MAX_WIDTH = 480;
 	private static final int THUMB_MAX_HEIGHT = 270;
 	private static final DateTimeFormatter ID_TIME_FORMAT =
@@ -146,6 +147,7 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 
 	private final CrossInstanceLibrary library;
 	private final long maxMemoryBytes;
+	private final ExecutorService encodeExecutor;
 	private final ExecutorService executor;
 	private final AtomicInteger pendingEncodes = new AtomicInteger(0);
 	private final AtomicInteger idSequence = new AtomicInteger(0);
@@ -154,6 +156,7 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 
 	private ClipRingBuffer ringBuffer;
 	private long lastCaptureTimestampMs = Long.MIN_VALUE;
+	private long lastCaptureNanos = Long.MIN_VALUE;
 	private long postRollDeadlineMs = Long.MAX_VALUE;
 	private int configuredPreSeconds;
 	private int configuredFps;
@@ -177,6 +180,12 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 		this.configuredPreSeconds = config.preSeconds;
 		this.configuredFps = config.targetFps;
 		this.ringBuffer = createRingBuffer(config, maxMemoryBytes);
+		int encodeThreads = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+		this.encodeExecutor = Executors.newFixedThreadPool(encodeThreads, r -> {
+			Thread t = new Thread(r, "melt-tape-jpeg-worker");
+			t.setDaemon(true);
+			return t;
+		});
 		this.executor = Executors.newSingleThreadExecutor(r -> {
 			Thread t = new Thread(r, "melt-tape-encoder");
 			t.setDaemon(true);
@@ -203,6 +212,33 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 		if (this.lastCaptureTimestampMs == Long.MIN_VALUE
 				|| (nowMs - this.lastCaptureTimestampMs) >= intervalMs) {
 			this.lastCaptureTimestampMs = nowMs;
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Nanosecond-precision frame pacing with VSync jitter tolerance (1.5 ms) so 60 FPS monitors
+	 * do not drop every other frame when vsync wakes slightly under 16.67 ms.
+	 */
+	public synchronized boolean shouldCaptureFrameNanos(long nowNanos, int targetFps) {
+		if (this.closed.get()) {
+			return false;
+		}
+		int safeFps = Math.max(1, targetFps);
+		long intervalNs = Math.max(1_000_000L, 1_000_000_000L / safeFps);
+		long jitterToleranceNs = Math.min(1_500_000L, intervalNs / 4L);
+		if (this.lastCaptureNanos == Long.MIN_VALUE) {
+			this.lastCaptureNanos = nowNanos;
+			return true;
+		}
+		long elapsed = nowNanos - this.lastCaptureNanos;
+		if (elapsed >= intervalNs - jitterToleranceNs) {
+			if (elapsed <= intervalNs * 2L) {
+				this.lastCaptureNanos += intervalNs;
+			} else {
+				this.lastCaptureNanos = nowNanos;
+			}
 			return true;
 		}
 		return false;
@@ -237,6 +273,7 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 	public synchronized void clearBuffer() {
 		this.ringBuffer.clear();
 		this.lastCaptureTimestampMs = Long.MIN_VALUE;
+		this.lastCaptureNanos = Long.MIN_VALUE;
 		this.postRollDeadlineMs = Long.MAX_VALUE;
 		synchronized (this.clipStateLock) {
 			this.pendingClipRequest = null;
@@ -287,12 +324,20 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 		final int fps = config.targetFps;
 		this.pendingEncodes.incrementAndGet();
 
-		this.executor.execute(() -> {
+		CompletableFuture<VideoFrame> encodedFuture = CompletableFuture.supplyAsync(() -> {
 			try {
 				int[] argb = ImageScaler.abgrToArgb(abgrPixels);
 				ImageScaler.ScaledImage scaled = ImageScaler.scaleToFit(argb, srcW, srcH, maxW, maxH, true);
 				byte[] jpeg = ImageScaler.encodeJpeg(scaled.argbPixels(), scaled.width(), scaled.height(), jpegQuality);
-				VideoFrame frame = new VideoFrame(timestampMs, scaled.width(), scaled.height(), jpeg);
+				return new VideoFrame(timestampMs, scaled.width(), scaled.height(), jpeg);
+			} catch (IOException ex) {
+				throw new IllegalStateException("Failed to encode frame", ex);
+			}
+		}, this.encodeExecutor);
+
+		this.executor.execute(() -> {
+			try {
+				VideoFrame frame = encodedFuture.join();
 
 				Optional<List<VideoFrame>> completed;
 				PendingClipRequest request = null;
@@ -311,9 +356,10 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 				if (completed.isPresent()) {
 					CaptureContext effectiveCtx = request != null ? request.context : context;
 					Consumer<SavedMediaResult> effectiveCb = request != null ? request.callback : onClipSaved;
-					persistCompletedClip(completed.get(), fps, timestampMs, effectiveCtx, effectiveCb);
+					int effectiveFps = request != null ? request.fps : fps;
+					persistCompletedClip(completed.get(), effectiveFps, timestampMs, effectiveCtx, effectiveCb);
 				}
-			} catch (IOException | RuntimeException ex) {
+			} catch (RuntimeException ex) {
 				LOGGER.warn("Failed to process ring-buffer frame", ex);
 			} finally {
 				this.pendingEncodes.decrementAndGet();
@@ -459,6 +505,10 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 			VideoFrame last = frames.get(frames.size() - 1);
 			long durationMs = Math.max(0L, last.timestampMs() - first.timestampMs());
 			int safeFps = Math.max(1, fps);
+			if (frames.size() >= 2 && durationMs >= 500L) {
+				int measuredFps = (int) Math.round((frames.size() - 1) * 1000.0 / durationMs);
+				safeFps = Math.max(1, Math.min(safeFps, measuredFps));
+			}
 
 			String entryId = generateEntryId(nowMs);
 			Path entryDir = this.library.entryDirectory(entryId);
@@ -577,13 +627,18 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 	@Override
 	public void close() {
 		if (this.closed.compareAndSet(false, true)) {
+			this.encodeExecutor.shutdown();
 			this.executor.shutdown();
 			try {
+				if (!this.encodeExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+					this.encodeExecutor.shutdownNow();
+				}
 				if (!this.executor.awaitTermination(5, TimeUnit.SECONDS)) {
 					this.executor.shutdownNow();
 				}
 			} catch (InterruptedException ex) {
 				Thread.currentThread().interrupt();
+				this.encodeExecutor.shutdownNow();
 				this.executor.shutdownNow();
 			}
 		}

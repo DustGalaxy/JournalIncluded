@@ -48,7 +48,6 @@ import org.slf4j.LoggerFactory;
 public final class ClientCaptureController {
 	private static final Logger LOGGER = LoggerFactory.getLogger(MeltTapeClientMod.MOD_ID);
 	private static final SystemToast.SystemToastId CAPTURE_TOAST_ID = new SystemToast.SystemToastId(4000L);
-	private static final long SHUTTER_FLASH_DURATION_MS = 160L;
 
 	private static ClientCaptureController instance;
 
@@ -63,7 +62,6 @@ public final class ClientCaptureController {
 	private DeskNotesPile deskNotesPile;
 	private boolean wasScoping = false;
 	private long lastCountdownSecond = -1L;
-	private volatile long shutterFlashUntilMs = 0L;
 
 	public ClientCaptureController(ConfigManager configManager) {
 		this.configManager = configManager;
@@ -228,21 +226,7 @@ public final class ClientCaptureController {
 	}
 
 	public void renderShutterFlash(GuiDraw graphics) {
-		long remaining = this.shutterFlashUntilMs - System.currentTimeMillis();
-		if (remaining <= 0L) {
-			return;
-		}
-		MeltTapeConfig cfg = this.configManager.config();
-		if (!cfg.captureFlashEnabled) {
-			return;
-		}
-		float progress = Math.max(0.0f, Math.min(1.0f, (float) remaining / (float) SHUTTER_FLASH_DURATION_MS));
-		int alpha = Math.round(progress * progress * 88.0f);
-		if (alpha <= 0) {
-			return;
-		}
-		int color = (alpha << 24) | 0x00FFFDF7;
-		graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), color);
+		// Shutter flash intentionally disabled so it never washes out photos or video frames.
 	}
 
 	public void onClientTick(Minecraft client) {
@@ -419,9 +403,6 @@ public final class ClientCaptureController {
 
 	private void triggerShutterFeedback(boolean autoMoment) {
 		MeltTapeConfig cfg = this.configManager.config();
-		if (cfg.captureFlashEnabled) {
-			this.shutterFlashUntilMs = System.currentTimeMillis() + SHUTTER_FLASH_DURATION_MS;
-		}
 		if (cfg.captureSoundEnabled) {
 			if (autoMoment) {
 				JournalSounds.playAutoMoment();
@@ -506,12 +487,14 @@ public final class ClientCaptureController {
 		CaptureHudMode effectivePhotoPhase = scopingCamera ? CaptureHudMode.PRE_HUD : cfg.captureHudMode;
 
 		boolean takePhoto = phase == effectivePhotoPhase && this.photoRequested.compareAndSet(true, false);
+		boolean canReadback = !this.readbackInFlight.get();
 		long nowMs = System.currentTimeMillis();
 		boolean takeBufferFrame = !takePhoto
+				&& canReadback
 				&& phase == cfg.captureHudMode
 				&& cfg.clipBufferEnabled
 				&& McCompat.currentScreen(client) == null
-				&& this.coordinator.shouldCaptureFrame(nowMs, cfg.targetFps);
+				&& this.coordinator.shouldCaptureFrameNanos(System.nanoTime(), cfg.targetFps);
 
 		if (!takePhoto && !takeBufferFrame) {
 			return;

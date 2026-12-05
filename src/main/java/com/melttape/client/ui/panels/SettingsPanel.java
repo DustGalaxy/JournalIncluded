@@ -78,7 +78,6 @@ public final class SettingsPanel {
 	private Rect advConfigBtn = new Rect(0, 0, 0, 0);
 	private Rect spyglassBtn = new Rect(0, 0, 0, 0);
 	private Rect soundBtn = new Rect(0, 0, 0, 0);
-	private Rect flashBtn = new Rect(0, 0, 0, 0);
 	private Rect signPromptBtn = new Rect(0, 0, 0, 0);
 
 	private Rect uiThemeBtn = new Rect(0, 0, 0, 0);
@@ -207,22 +206,18 @@ public final class SettingsPanel {
 				masterOn && cfg.autoTriggerAdvancements, paper, mouseX, mouseY);
 		ly += 17;
 
-		// Compact 4-chip row: Spyglass | Sound | Flash | Signs
+		// Compact 3-chip row: Spyglass | Sound | Signs
 		int chipGap = 3;
-		int chipW = (lw - chipGap * 3) / 4;
+		int chipW = (lw - chipGap * 2) / 3;
 		this.spyglassBtn = new Rect(lx, ly, chipW, 14);
 		this.soundBtn = new Rect(lx + chipW + chipGap, ly, chipW, 14);
-		this.flashBtn = new Rect(lx + (chipW + chipGap) * 2, ly, chipW, 14);
-		this.signPromptBtn = new Rect(lx + (chipW + chipGap) * 3, ly, lw - (chipW + chipGap) * 3, 14);
+		this.signPromptBtn = new Rect(lx + (chipW + chipGap) * 2, ly, lw - (chipW + chipGap) * 2, 14);
 		drawInkChip(graphics, font, this.spyglassBtn,
 				SlateTheme.ellipsize(font, Component.translatable("melt_tape.settings.chip.spyglass").getString(), chipW - 4),
 				cfg.spyglassCameraEnabled, paper, mouseX, mouseY);
 		drawInkChip(graphics, font, this.soundBtn,
 				SlateTheme.ellipsize(font, Component.translatable("melt_tape.settings.chip.sound").getString(), chipW - 4),
 				cfg.captureSoundEnabled, paper, mouseX, mouseY);
-		drawInkChip(graphics, font, this.flashBtn,
-				SlateTheme.ellipsize(font, Component.translatable("melt_tape.settings.chip.flash").getString(), chipW - 4),
-				cfg.captureFlashEnabled, paper, mouseX, mouseY);
 		drawInkChip(graphics, font, this.signPromptBtn,
 				SlateTheme.ellipsize(font, Component.translatable("melt_tape.settings.chip.signs").getString(), this.signPromptBtn.width() - 4),
 				cfg.signDwellPromptEnabled, paper, mouseX, mouseY);
@@ -564,12 +559,6 @@ public final class SettingsPanel {
 		}
 		if (this.soundBtn.contains(mouseX, mouseY)) {
 			cfg.captureSoundEnabled = !cfg.captureSoundEnabled;
-			cfgMgr.save();
-			JournalSounds.playClick();
-			return true;
-		}
-		if (this.flashBtn.contains(mouseX, mouseY)) {
-			cfg.captureFlashEnabled = !cfg.captureFlashEnabled;
 			cfgMgr.save();
 			JournalSounds.playClick();
 			return true;
