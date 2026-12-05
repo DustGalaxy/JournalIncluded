@@ -24,6 +24,7 @@ import com.melttape.core.scrapbook.BookLayoutCalculator;
 import com.melttape.core.scrapbook.BookLayoutCalculator.BookResizeCorner;
 import com.melttape.core.scrapbook.BookLayoutCalculator.DraftCLayout;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
+import com.melttape.core.scrapbook.DragPhysicsSpring;
 import com.melttape.core.storage.CrossInstanceLibrary;
 import com.melttape.core.storage.CustomAssetImporter;
 import com.melttape.core.storage.CustomAssetImporter.TargetKind;
@@ -61,6 +62,14 @@ public final class MeltTapeScreen extends Screen {
 
 	private DraftCLayout layout;
 	private long lastFrameMs = System.currentTimeMillis();
+	private long lastFrameNanos = 0L;
+
+	private final DragPhysicsSpring bookDragSpring = DragPhysicsSpring.forBook();
+	private final DragPhysicsSpring timelineCardSpring = DragPhysicsSpring.forPhotoCard();
+	private float bookLandProgress = 1.0f;
+	private boolean recenteringBook = false;
+	private double bookOffsetFloatX = 0.0;
+	private double bookOffsetFloatY = 0.0;
 
 	private int bookOffsetX = 0;
 	private int bookOffsetY = 0;
@@ -204,6 +213,9 @@ public final class MeltTapeScreen extends Screen {
 			this.bookShelved = false;
 			this.bookOffsetX = 0;
 			this.bookOffsetY = 0;
+			this.recenteringBook = false;
+			this.bookLandProgress = 0.0f;
+			this.bookDragSpring.reset();
 		});
 		this.layout = BookLayoutCalculator.calculate(
 				this.width, this.height, this.bookOffsetX, this.bookOffsetY, this.bookScaleW, this.bookScaleH);
@@ -215,12 +227,37 @@ public final class MeltTapeScreen extends Screen {
 		long nowMs = System.currentTimeMillis();
 		long dt = Math.max(0L, Math.min(100L, nowMs - this.lastFrameMs));
 		this.lastFrameMs = nowMs;
+		long nowNanos = System.nanoTime();
+		if (this.lastFrameNanos == 0L) {
+			this.lastFrameNanos = nowNanos;
+		}
+		double dtSec = Math.max(0.0, Math.min(0.05, (nowNanos - this.lastFrameNanos) / 1_000_000_000.0));
+		this.lastFrameNanos = nowNanos;
+
+		if (this.recenteringBook && !this.draggingBook) {
+			double alpha = 1.0 - Math.exp(-14.0 * dtSec);
+			this.bookOffsetFloatX += (0.0 - this.bookOffsetFloatX) * alpha;
+			this.bookOffsetFloatY += (0.0 - this.bookOffsetFloatY) * alpha;
+			if (Math.hypot(this.bookOffsetFloatX, this.bookOffsetFloatY) < 0.6) {
+				this.bookOffsetFloatX = 0.0;
+				this.bookOffsetFloatY = 0.0;
+				this.recenteringBook = false;
+			}
+			this.bookOffsetX = (int) Math.round(this.bookOffsetFloatX);
+			this.bookOffsetY = (int) Math.round(this.bookOffsetFloatY);
+		}
+		if (this.bookLandProgress < 1.0f) {
+			this.bookLandProgress = Math.min(1.0f, this.bookLandProgress + (float) (dtSec * 5.0));
+		}
+
 		this.clipPlayer.tick(dt);
 		this.musicPlayer.tick();
 		this.flipAnimator.tick(dt);
 
 		this.layout = BookLayoutCalculator.calculate(
 				this.width, this.height, this.bookOffsetX, this.bookOffsetY, this.bookScaleW, this.bookScaleH);
+		this.bookDragSpring.update(dtSec, this.draggingBook, this.layout.bookCover().x());
+		this.timelineCardSpring.update(dtSec, this.timelinePanel.isActivelyDragging(), mouseX);
 
 		// Soft ambient world vignette (no window chrome or panels)
 		boolean lightUi = SlateTheme.currentTheme().isLight();
@@ -239,9 +276,47 @@ public final class MeltTapeScreen extends Screen {
 					&& !this.confirmDialog.isOpen()
 					&& !this.momentPreviewWindow.contains(mouseX, mouseY)
 					&& !this.bookshelfDrawer.contains(mouseX, mouseY);
-			this.bookPanel.render(graphics, this.font, this.layout, this.controller,
-					this.clipPlayer, this.musicPlayer, this.flipAnimator, allowTooltips, mouseX, mouseY);
-			renderBookResizeHandles(graphics, mouseX, mouseY);
+			boolean animateBook = !this.bookDragSpring.isResting() || this.bookLandProgress < 1.0f;
+			if (animateBook) {
+				Rect bc = this.layout.bookCover();
+				float cx = bc.x() + bc.width() / 2.0f;
+				float cy = bc.y() + bc.height() / 2.0f;
+				float landEased = DragPhysicsSpring.easeOutCubic(this.bookLandProgress);
+				float lift = this.bookDragSpring.liftProgress();
+				float scale = (0.90f + 0.10f * landEased) * (1.0f + 0.018f * lift);
+				float slideX = -28.0f * (1.0f - landEased);
+				float liftY = -3.0f * lift;
+				float tiltRad = (float) Math.toRadians(this.bookDragSpring.tiltDeg());
+
+				// Soft elevated drop shadow under the lifted book
+				if (lift > 0.02f) {
+					int shOff = Math.max(2, Math.round(6.0f * lift));
+					int shAlpha = Math.min(0x55, Math.round(0x55 * lift)) << 24;
+					graphics.fill(bc.x() + shOff, bc.y() + shOff + 2,
+							bc.right() + shOff, bc.bottom() + shOff + 2, shAlpha);
+				}
+
+				graphics.pose().pushMatrix();
+				try {
+					graphics.pose().translate(cx + slideX, cy + liftY);
+					if (Math.abs(tiltRad) > 0.0005f) {
+						graphics.pose().rotate(tiltRad);
+					}
+					if (Math.abs(scale - 1.0f) > 0.0005f) {
+						graphics.pose().scale(scale, scale);
+					}
+					graphics.pose().translate(-cx, -cy);
+					this.bookPanel.render(graphics, this.font, this.layout, this.controller,
+							this.clipPlayer, this.musicPlayer, this.flipAnimator, allowTooltips, mouseX, mouseY);
+					renderBookResizeHandles(graphics, mouseX, mouseY);
+				} finally {
+					graphics.pose().popMatrix();
+				}
+			} else {
+				this.bookPanel.render(graphics, this.font, this.layout, this.controller,
+						this.clipPlayer, this.musicPlayer, this.flipAnimator, allowTooltips, mouseX, mouseY);
+				renderBookResizeHandles(graphics, mouseX, mouseY);
+			}
 		}
 
 		// Render bottom horizontal dot-timeline + floating Focus Fan above the lower book edge
@@ -277,20 +352,31 @@ public final class MeltTapeScreen extends Screen {
 		int gy = mouseY - 17;
 		int gw = 48;
 		int gh = 34;
-		graphics.fill(gx + 2, gy + 2, gx + gw + 2, gy + gh + 2, 0x55000000);
-		SlateTheme.drawCard(graphics, gx, gy, gw, gh, 0xEEFAF6EE, SlateTheme.ACCENT_CYAN);
-		String dragId = this.timelinePanel.draggingEntryId();
-		var found = this.controller.allEntries().stream()
-				.filter(e -> e.id.equals(dragId))
-				.findFirst();
-		if (found.isPresent()) {
-			var thumbId = this.clipPlayer.thumbTextureIdFor(this.controller.library(), found.get());
-			if (thumbId != null) {
-				graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, thumbId,
-						gx + 3, gy + 3, 0.0f, 0.0f, gw - 6, gh - 12, gw - 6, gh - 12);
+		float tiltRad = (float) Math.toRadians(this.timelineCardSpring.tiltDeg());
+		float cx = gx + gw / 2.0f;
+		float cy = gy + gh / 2.0f;
+		graphics.pose().pushMatrix();
+		try {
+			if (Math.abs(tiltRad) > 0.0005f) {
+				graphics.pose().rotateAbout(tiltRad, cx, cy);
 			}
-			String cap = SlateTheme.ellipsize(this.font, "+ " + found.get().title, gw - 6);
-			graphics.text(this.font, cap, gx + 3, gy + gh - 9, 0xFF0F172A, false);
+			graphics.fill(gx + 3, gy + 4, gx + gw + 3, gy + gh + 4, 0x66000000);
+			SlateTheme.drawCard(graphics, gx, gy, gw, gh, 0xEEFAF6EE, SlateTheme.ACCENT_CYAN);
+			String dragId = this.timelinePanel.draggingEntryId();
+			var found = this.controller.allEntries().stream()
+					.filter(e -> e.id.equals(dragId))
+					.findFirst();
+			if (found.isPresent()) {
+				var thumbId = this.clipPlayer.thumbTextureIdFor(this.controller.library(), found.get());
+				if (thumbId != null) {
+					graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, thumbId,
+							gx + 3, gy + 3, 0.0f, 0.0f, gw - 6, gh - 12, gw - 6, gh - 12);
+				}
+				String cap = SlateTheme.ellipsize(this.font, "+ " + found.get().title, gw - 6);
+				graphics.text(this.font, cap, gx + 3, gy + gh - 9, 0xFF0F172A, false);
+			}
+		} finally {
+			graphics.pose().popMatrix();
 		}
 	}
 
@@ -460,19 +546,19 @@ public final class MeltTapeScreen extends Screen {
 			}
 		}
 
-		// Grab outer book cover or spine to move the physical book across the desk (double-click resets to center)
+		// Grab outer book cover or spine to move the physical book across the desk (double-click smoothly glides to center)
 		if (button == InputConstants.MOUSE_BUTTON_LEFT
 				&& !this.controller.isSettingsOpen()
 				&& !this.bookShelved
 				&& BookLayoutCalculator.isBookDragHandle(this.layout, mx, my)) {
 			if (doubleClick) {
-				this.bookOffsetX = 0;
-				this.bookOffsetY = 0;
-				this.layout = BookLayoutCalculator.calculate(
-						this.width, this.height, 0, 0, this.bookScaleW, this.bookScaleH);
+				this.bookOffsetFloatX = this.bookOffsetX;
+				this.bookOffsetFloatY = this.bookOffsetY;
+				this.recenteringBook = true;
 				JournalSounds.playPageTurn();
 				return true;
 			}
+			this.recenteringBook = false;
 			this.draggingBook = true;
 			this.bookDragStartMouseX = mx;
 			this.bookDragStartMouseY = my;

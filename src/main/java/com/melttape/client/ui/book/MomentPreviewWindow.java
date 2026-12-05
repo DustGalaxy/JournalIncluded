@@ -10,6 +10,7 @@ import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.core.scrapbook.AlbumSessionController;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.scrapbook.CanvasWidget;
+import com.melttape.core.scrapbook.DragPhysicsSpring;
 import com.melttape.core.storage.EntryKind;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.melttape.core.storage.StoryCollection;
@@ -49,6 +50,9 @@ public final class MomentPreviewWindow {
 	private double dragOffsetY = 0.0;
 	private boolean scrubbing = false;
 	private String activeMediaKey = "";
+	private final DragPhysicsSpring dragSpring = DragPhysicsSpring.forFloatingWindow();
+	private float openAnimProgress = 1.0f;
+	private long lastNanos = 0L;
 
 	private Rect windowRect = new Rect(0, 0, 0, 0);
 	private Rect titleBarRect = new Rect(0, 0, 0, 0);
@@ -69,6 +73,10 @@ public final class MomentPreviewWindow {
 	}
 
 	public void open() {
+		if (!this.open) {
+			this.openAnimProgress = 0.0f;
+			this.dragSpring.reset();
+		}
 		this.open = true;
 	}
 
@@ -119,8 +127,19 @@ public final class MomentPreviewWindow {
 			int mouseX,
 			int mouseY) {
 		if (!this.open) {
+			this.lastNanos = 0L;
 			return;
 		}
+		long now = System.nanoTime();
+		if (this.lastNanos == 0L) {
+			this.lastNanos = now;
+		}
+		double dtSec = Math.max(0.0, Math.min(0.05, (now - this.lastNanos) / 1_000_000_000.0));
+		this.lastNanos = now;
+		if (this.openAnimProgress < 1.0f) {
+			this.openAnimProgress = Math.min(1.0f, this.openAnimProgress + (float) (dtSec * 7.0));
+		}
+
 		this.winW = Math.max(204, Math.min(276, (int) Math.round(screenW * 0.42)));
 		int mediaH = Math.max(88, Math.min(138, (int) Math.round((this.winW - 14) * 9.0 / 16.0)));
 		this.winH = Math.min(screenH - 40, 22 + mediaH + 64);
@@ -131,11 +150,48 @@ public final class MomentPreviewWindow {
 			this.positioned = true;
 		}
 		clampPosition(screenW, screenH);
+		this.dragSpring.update(dtSec, this.dragging, this.winX);
 		this.windowRect = new Rect(this.winX, this.winY, this.winW, this.winH);
 		this.titleBarRect = new Rect(this.winX, this.winY, this.winW, 20);
 
-		// Drop shadow + modal card frame
-		graphics.fill(this.winX + 3, this.winY + 3, this.winX + this.winW + 3, this.winY + this.winH + 3,
+		boolean animate = this.openAnimProgress < 1.0f || !this.dragSpring.isResting();
+		if (animate) {
+			float cx = this.winX + this.winW / 2.0f;
+			float cy = this.winY + this.winH / 2.0f;
+			float openEased = DragPhysicsSpring.easeOutCubic(this.openAnimProgress);
+			float lift = this.dragSpring.liftProgress();
+			float scale = (0.93f + 0.07f * openEased) * (1.0f + 0.015f * lift);
+			float tiltRad = (float) Math.toRadians(this.dragSpring.tiltDeg());
+			graphics.pose().pushMatrix();
+			graphics.pose().translate(cx, cy - 2.0f * lift);
+			if (Math.abs(tiltRad) > 0.0005f) {
+				graphics.pose().rotate(tiltRad);
+			}
+			if (Math.abs(scale - 1.0f) > 0.0005f) {
+				graphics.pose().scale(scale, scale);
+			}
+			graphics.pose().translate(-cx, -cy);
+		}
+		try {
+			renderWindowContents(graphics, font, controller, player, mediaH, mouseX, mouseY);
+		} finally {
+			if (animate) {
+				graphics.pose().popMatrix();
+			}
+		}
+	}
+
+	private void renderWindowContents(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			AlbumSessionController controller,
+			SbClipTexturePlayer player,
+			int mediaH,
+			int mouseX,
+			int mouseY) {
+		// Drop shadow + modal card frame (deeper when lifted)
+		int shOff = 3 + Math.round(3.0f * this.dragSpring.liftProgress());
+		graphics.fill(this.winX + shOff, this.winY + shOff, this.winX + this.winW + shOff, this.winY + this.winH + shOff,
 				SlateTheme.DROPDOWN_SHADOW);
 		boolean hoverHeader = this.titleBarRect.contains(mouseX, mouseY) || this.dragging;
 		SlateTheme.drawCard(graphics, this.winX, this.winY, this.winW, this.winH,

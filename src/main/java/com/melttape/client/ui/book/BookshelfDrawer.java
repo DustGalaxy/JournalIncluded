@@ -50,6 +50,7 @@ public final class BookshelfDrawer {
 	private boolean searchFocused = false;
 	private String searchQuery = "";
 	private Runnable onBookOpened;
+	private final Map<String, Float> spineHoverLift = new HashMap<>();
 
 	private Rect drawerRect = new Rect(0, 0, 0, 0);
 	private Rect peekHandleRect = new Rect(0, 0, 0, 0);
@@ -296,7 +297,15 @@ public final class BookshelfDrawer {
 
 				BookCoverStyle cover = controller.coverStyleForStory(story);
 				PaperStyle paper = controller.paperStyleForStory(story);
-				drawBookSpine(graphics, font, screenRect, story, cover, paper, slot.tier(), false, isHovered);
+				float curLift = this.spineHoverLift.getOrDefault(story.id, 0.0f);
+				float targetLift = isHovered ? 3.5f : 0.0f;
+				float liftAlpha = 1.0f - (float) Math.exp(-15.0 * dtSec);
+				curLift += (targetLift - curLift) * liftAlpha;
+				if (Math.abs(curLift - targetLift) < 0.05f) {
+					curLift = targetLift;
+				}
+				this.spineHoverLift.put(story.id, curLift);
+				drawBookSpine(graphics, font, screenRect, story, cover, paper, slot.tier(), false, isHovered, Math.round(curLift));
 			}
 
 			if (filtered.isEmpty() && !this.searchQuery.isEmpty()) {
@@ -378,8 +387,8 @@ public final class BookshelfDrawer {
 			PaperStyle paper,
 			SpineTier tier,
 			boolean active,
-			boolean hovered) {
-		int lift = active ? 3 : (hovered ? 2 : 0);
+			boolean hovered,
+			int lift) {
 		int x = base.x();
 		int y = base.y() - lift;
 		int w = base.width();
