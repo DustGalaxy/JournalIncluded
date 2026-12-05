@@ -5,6 +5,7 @@ import com.melttape.client.capture.ClientCaptureController;
 import com.melttape.client.compat.McCompat;
 import com.melttape.client.compat.McCompat.GuiDraw;
 import com.melttape.client.ui.book.AdvancementFilterOverlay;
+import com.melttape.client.ui.book.BookCoverAnimator;
 import com.melttape.client.ui.book.BookshelfDrawer;
 import com.melttape.client.ui.book.MomentPreviewWindow;
 import com.melttape.client.ui.book.PageFlipAnimator;
@@ -22,11 +23,13 @@ import com.melttape.config.CaptureHudMode;
 import com.melttape.config.MeltTapeConfig;
 import com.melttape.core.media.FfmpegLocator;
 import com.melttape.core.scrapbook.AlbumSessionController;
+import com.melttape.core.scrapbook.BookCoverStyle;
 import com.melttape.core.scrapbook.BookLayoutCalculator;
 import com.melttape.core.scrapbook.BookLayoutCalculator.BookResizeCorner;
 import com.melttape.core.scrapbook.BookLayoutCalculator.DraftCLayout;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.scrapbook.DragPhysicsSpring;
+import com.melttape.core.scrapbook.PaperStyle;
 import com.melttape.core.storage.CrossInstanceLibrary;
 import com.melttape.core.storage.CustomAssetImporter;
 import com.melttape.core.storage.CustomAssetImporter.TargetKind;
@@ -66,6 +69,7 @@ public final class MeltTapeScreen extends Screen {
 	private final SbClipTexturePlayer clipPlayer = new SbClipTexturePlayer();
 	private final PageMusicPlayer musicPlayer = new PageMusicPlayer();
 	private final PageFlipAnimator flipAnimator = new PageFlipAnimator();
+	private final BookCoverAnimator bookCoverAnimator = new BookCoverAnimator();
 	private final InlineTextEditor inlineEditor = new InlineTextEditor();
 	private final ConfirmDialogOverlay confirmDialog = new ConfirmDialogOverlay();
 	private final AdvancementFilterOverlay advancementFilter = new AdvancementFilterOverlay();
@@ -78,7 +82,8 @@ public final class MeltTapeScreen extends Screen {
 
 	private final DragPhysicsSpring bookDragSpring = DragPhysicsSpring.forBook();
 	private final DragPhysicsSpring timelineCardSpring = DragPhysicsSpring.forPhotoCard();
-	private float bookLandProgress = 1.0f;
+	private boolean hasPlayedOpenAnim = false;
+	private boolean closingScreen = false;
 	private boolean recenteringBook = false;
 	private double bookOffsetFloatX = 0.0;
 	private double bookOffsetFloatY = 0.0;
@@ -231,12 +236,19 @@ public final class MeltTapeScreen extends Screen {
 			this.bookOffsetX = 0;
 			this.bookOffsetY = 0;
 			this.recenteringBook = false;
-			this.bookLandProgress = 0.0f;
 			this.bookDragSpring.reset();
+			this.bookCoverAnimator.triggerOpen(true);
 		});
 		this.layout = BookLayoutCalculator.calculate(
 				this.width, this.height, this.bookOffsetX, this.bookOffsetY, this.bookScaleW, this.bookScaleH);
-		JournalSounds.playPageTurn();
+		if (!this.hasPlayedOpenAnim) {
+			this.hasPlayedOpenAnim = true;
+			if (!this.bookShelved) {
+				this.bookCoverAnimator.triggerOpen(false);
+			} else {
+				JournalSounds.playPageTurn();
+			}
+		}
 	}
 
 	//? if >=26.1 {
@@ -279,13 +291,10 @@ public final class MeltTapeScreen extends Screen {
 			this.bookOffsetX = (int) Math.round(this.bookOffsetFloatX);
 			this.bookOffsetY = (int) Math.round(this.bookOffsetFloatY);
 		}
-		if (this.bookLandProgress < 1.0f) {
-			this.bookLandProgress = Math.min(1.0f, this.bookLandProgress + (float) (dtSec * 5.0));
-		}
-
 		this.clipPlayer.tick(dt);
 		this.musicPlayer.tick();
 		this.flipAnimator.tick(dt);
+		this.bookCoverAnimator.tick();
 
 		this.layout = BookLayoutCalculator.calculate(
 				this.width, this.height, this.bookOffsetX, this.bookOffsetY, this.bookScaleW, this.bookScaleH);
@@ -307,17 +316,32 @@ public final class MeltTapeScreen extends Screen {
 			boolean allowTooltips = !this.contextMenu.isOpen()
 					&& !this.inlineEditor.isActive()
 					&& !this.confirmDialog.isOpen()
+					&& !this.bookCoverAnimator.isAnimating()
 					&& !this.momentPreviewWindow.contains(mouseX, mouseY)
 					&& !this.bookshelfDrawer.contains(mouseX, mouseY);
-			boolean animateBook = !this.bookDragSpring.isResting() || this.bookLandProgress < 1.0f;
-			if (animateBook) {
+			Runnable drawOpenBook = () -> {
+				this.bookPanel.render(graphics, this.font, this.layout, this.controller,
+						this.clipPlayer, this.musicPlayer, this.flipAnimator, allowTooltips, mouseX, mouseY);
+				renderBookResizeHandles(graphics, mouseX, mouseY);
+			};
+
+			if (this.bookCoverAnimator.isAnimating()) {
+				String activeId = this.controller.activeStoryBookId();
+				var activeStory = this.controller.stories().stream()
+						.filter(s -> s.id.equals(activeId))
+						.findFirst()
+						.orElse(null);
+				BookCoverStyle coverStyle = this.controller.coverStyleForStory(activeStory);
+				PaperStyle paperStyle = this.controller.paperStyleForStory(activeStory);
+				String title = activeStory != null && activeStory.title != null ? activeStory.title : "";
+				this.bookCoverAnimator.renderAnimatedBook(
+						graphics, this.font, this.layout, coverStyle, paperStyle, title, drawOpenBook);
+			} else if (!this.bookDragSpring.isResting()) {
 				Rect bc = this.layout.bookCover();
 				float cx = bc.x() + bc.width() / 2.0f;
 				float cy = bc.y() + bc.height() / 2.0f;
-				float landEased = DragPhysicsSpring.easeOutCubic(this.bookLandProgress);
 				float lift = this.bookDragSpring.liftProgress();
-				float scale = (0.90f + 0.10f * landEased) * (1.0f + 0.018f * lift);
-				float slideX = -28.0f * (1.0f - landEased);
+				float scale = 1.0f + 0.018f * lift;
 				float liftY = -3.0f * lift;
 				float tiltRad = (float) Math.toRadians(this.bookDragSpring.tiltDeg());
 
@@ -331,7 +355,7 @@ public final class MeltTapeScreen extends Screen {
 
 				graphics.pushPose();
 				try {
-					graphics.translate(cx + slideX, cy + liftY);
+					graphics.translate(cx, cy + liftY);
 					if (Math.abs(tiltRad) > 0.0005f) {
 						graphics.rotate(tiltRad);
 					}
@@ -339,16 +363,12 @@ public final class MeltTapeScreen extends Screen {
 						graphics.scale(scale, scale);
 					}
 					graphics.translate(-cx, -cy);
-					this.bookPanel.render(graphics, this.font, this.layout, this.controller,
-							this.clipPlayer, this.musicPlayer, this.flipAnimator, allowTooltips, mouseX, mouseY);
-					renderBookResizeHandles(graphics, mouseX, mouseY);
+					drawOpenBook.run();
 				} finally {
 					graphics.popPose();
 				}
 			} else {
-				this.bookPanel.render(graphics, this.font, this.layout, this.controller,
-						this.clipPlayer, this.musicPlayer, this.flipAnimator, allowTooltips, mouseX, mouseY);
-				renderBookResizeHandles(graphics, mouseX, mouseY);
+				drawOpenBook.run();
 			}
 		}
 
@@ -719,12 +739,14 @@ public final class MeltTapeScreen extends Screen {
 			this.draggingBook = false;
 			if (this.bookshelfDrawer.isDropZone(mx, my)) {
 				this.controller.saveActiveBook();
-				this.bookShelved = true;
-				this.bookOffsetX = 0;
-				this.bookOffsetY = 0;
-				this.layout = BookLayoutCalculator.calculate(
-						this.width, this.height, 0, 0, this.bookScaleW, this.bookScaleH);
-				JournalSounds.playBookClose();
+				this.bookDragSpring.reset();
+				this.bookCoverAnimator.triggerClose(true, () -> {
+					this.bookShelved = true;
+					this.bookOffsetX = 0;
+					this.bookOffsetY = 0;
+					this.layout = BookLayoutCalculator.calculate(
+							this.width, this.height, 0, 0, this.bookScaleW, this.bookScaleH);
+				});
 			}
 			return true;
 		}
@@ -1037,13 +1059,29 @@ public final class MeltTapeScreen extends Screen {
 	}
 
 	@Override
+	public void onClose() {
+		if (this.closingScreen) {
+			this.bookCoverAnimator.finishImmediately();
+			return;
+		}
+		if (!this.bookShelved && !this.controller.isSettingsOpen()) {
+			this.closingScreen = true;
+			this.bookCoverAnimator.triggerClose(false, super::onClose);
+			return;
+		}
+		super.onClose();
+	}
+
+	@Override
 	public void removed() {
 		McCompat.setTextInputFocus(this, false);
 		this.inlineEditor.close();
 		this.controller.saveActiveBook();
 		this.musicPlayer.close();
 		this.clipPlayer.close();
-		JournalSounds.playBookClose();
+		if (!this.closingScreen) {
+			JournalSounds.playBookClose();
+		}
 		super.removed();
 	}
 

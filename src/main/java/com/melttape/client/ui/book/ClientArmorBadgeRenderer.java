@@ -169,16 +169,75 @@ public final class ClientArmorBadgeRenderer {
 			}
 			//? } else {
 			/*float centerX = px + pw / 2.0f;
-			float centerY = clampedY + ph - 22.0f;
+			float centerY = clampedY + ph / 2.0f;
 			Vector3f translation = new Vector3f(0.0f, player.getBbHeight() / 2.0f + 0.0625f, 0.0f);
-			InventoryScreen.renderEntityInInventory(
-					graphics.raw(), centerX, centerY, 28.0f, translation, rotation, null, player);*/
+			float savedBodyRot = player.yBodyRot;
+			float savedBodyRotO = player.yBodyRotO;
+			float savedYRot = player.getYRot();
+			float savedYRotO = player.yRotO;
+			float savedXRot = player.getXRot();
+			float savedXRotO = player.xRotO;
+			float savedHeadRot = player.yHeadRot;
+			float savedHeadRotO = player.yHeadRotO;
+			boolean applySnap = snapshot != null && !snapshot.isEmpty();
+			ItemStack savedHead = applySnap ? player.getItemBySlot(EquipmentSlot.HEAD) : ItemStack.EMPTY;
+			ItemStack savedChest = applySnap ? player.getItemBySlot(EquipmentSlot.CHEST) : ItemStack.EMPTY;
+			ItemStack savedLegs = applySnap ? player.getItemBySlot(EquipmentSlot.LEGS) : ItemStack.EMPTY;
+			ItemStack savedFeet = applySnap ? player.getItemBySlot(EquipmentSlot.FEET) : ItemStack.EMPTY;
+			ItemStack savedMain = applySnap ? player.getItemBySlot(EquipmentSlot.MAINHAND) : ItemStack.EMPTY;
+			ItemStack savedOff = applySnap ? player.getItemBySlot(EquipmentSlot.OFFHAND) : ItemStack.EMPTY;
+			graphics.enableScissor(px + 4, clampedY + 15, px + pw - 4, clampedY + ph - 15);
+			try {
+				player.yBodyRot = 180.0f;
+				player.yBodyRotO = 180.0f;
+				player.setYRot(180.0f);
+				player.yRotO = 180.0f;
+				player.setXRot(0.0f);
+				player.xRotO = 0.0f;
+				player.yHeadRot = 180.0f;
+				player.yHeadRotO = 180.0f;
+				if (applySnap) {
+					player.setItemSlot(EquipmentSlot.HEAD, deserializeOrEmpty(mc, snapshot.get("head")));
+					player.setItemSlot(EquipmentSlot.CHEST, deserializeOrEmpty(mc, snapshot.get("chest")));
+					player.setItemSlot(EquipmentSlot.LEGS, deserializeOrEmpty(mc, snapshot.get("legs")));
+					player.setItemSlot(EquipmentSlot.FEET, deserializeOrEmpty(mc, snapshot.get("feet")));
+					player.setItemSlot(EquipmentSlot.MAINHAND, deserializeOrEmpty(mc, snapshot.get("mainhand")));
+					player.setItemSlot(EquipmentSlot.OFFHAND, deserializeOrEmpty(mc, snapshot.get("offhand")));
+				}
+				InventoryScreen.renderEntityInInventory(
+						graphics.raw(), centerX, centerY, 28.0f, translation, rotation, null, player);
+			} finally {
+				graphics.disableScissor();
+				player.yBodyRot = savedBodyRot;
+				player.yBodyRotO = savedBodyRotO;
+				player.setYRot(savedYRot);
+				player.yRotO = savedYRotO;
+				player.setXRot(savedXRot);
+				player.xRotO = savedXRotO;
+				player.yHeadRot = savedHeadRot;
+				player.yHeadRotO = savedHeadRotO;
+				if (applySnap) {
+					player.setItemSlot(EquipmentSlot.HEAD, savedHead);
+					player.setItemSlot(EquipmentSlot.CHEST, savedChest);
+					player.setItemSlot(EquipmentSlot.LEGS, savedLegs);
+					player.setItemSlot(EquipmentSlot.FEET, savedFeet);
+					player.setItemSlot(EquipmentSlot.MAINHAND, savedMain);
+					player.setItemSlot(EquipmentSlot.OFFHAND, savedOff);
+				}
+			}*/
 			//? }
 		}
 
 		SlateTheme.drawCenteredText(graphics, font,
 				SlateTheme.ellipsize(font, playerName, pw - 8),
 				px + pw / 2, clampedY + ph - 12, SlateTheme.TEXT_PRIMARY);
+	}
+
+	private static ItemStack deserializeOrEmpty(Minecraft mc, String json) {
+		if (json == null || json.isBlank()) {
+			return ItemStack.EMPTY;
+		}
+		return ClientItemBadgeRenderer.decodeItemStackJson(mc, json).orElse(ItemStack.EMPTY);
 	}
 
 	//? if >=1.21.11 {
@@ -220,13 +279,6 @@ public final class ClientArmorBadgeRenderer {
 			mc.getItemModelResolver().updateForTopItem(
 					avatar.leftHandItemState, off, ItemDisplayContext.THIRD_PERSON_LEFT_HAND, mc.level, null, 0);
 		}
-	}
-
-	private static ItemStack deserializeOrEmpty(Minecraft mc, String json) {
-		if (json == null || json.isBlank()) {
-			return ItemStack.EMPTY;
-		}
-		return ClientItemBadgeRenderer.decodeItemStackJson(mc, json).orElse(ItemStack.EMPTY);
 	}
 
 	private static AvatarRenderState extractNeutralPlayerState(Minecraft minecraft, AbstractClientPlayer player) {

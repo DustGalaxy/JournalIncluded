@@ -268,11 +268,7 @@ public final class ClientCaptureController {
 
 		MeltTapeConfig cfg = this.configManager.config();
 		VanillaNoteBridge.tickSignDwell(client, cfg.signDwellPromptEnabled);
-		boolean scoping = cfg.spyglassCameraEnabled && client.player.isScoping();
-		if (scoping && !this.wasScoping) {
-			McCompat.sendOverlayMessage(client.player, Component.translatable("melt_tape.toast.spyglass_ready"));
-		}
-		this.wasScoping = scoping;
+		this.wasScoping = cfg.spyglassCameraEnabled && client.player.isScoping();
 
 		String dim = McCompat.dimensionId(client);
 		Optional<MomentReason> detected = this.autoMomentDetector.evaluateTick(
