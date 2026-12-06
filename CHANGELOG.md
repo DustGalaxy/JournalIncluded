@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.1.1] - 2026-12-06
+
+### Added
+- **In-Card Photo & Clip Zoom/Pan**: Zoom up to `8.0×` inside any photo or clip card using the mouse wheel toward the cursor, pan with LMB (in view mode) or MMB (in any mode), reset via the top-left zoom pill or *Reset Zoom* in the context menu, with zoom/pan state persisted per widget.
+- **Weak-PC Capture Options**: Added a `480p` (`854×480`) resolution preset alongside `720p` and `1080p`, plus an explicit **Pre-roll ON/OFF** toggle in Settings (manual `F9` and Auto-Moment post-roll clips work even with pre-roll off).
+- **Expanded Addon API**: Added `CaptureMetadataContributor`, `PageContextActionContributor`, and embedded static photo widget support for addons.
+
+### Performance
+- **Lighter Defaults**: Defaulted to **Pre-roll OFF (`0s`)** and **`720p 30 FPS`** (zero background ring-buffer RAM when pre-roll is off) and lowered encoder thread priorities.
+- **Rendering & Encoding Optimization**: Baked the physical book background into a cached texture, switched JPEG encoding to zero-alloc `TYPE_3BYTE_BGR` with direct in-memory output, fused fixed-point bilinear downscaling, enabled native screenshot downscaling on MC `1.21.11` / `26.3`, cached custom badge catalog lookups, and optimized 1080p `.sbclip` playback decoding.
+
+### Fixed
+- Fixed rotated sign and mini-book notes losing text due to axis-aligned scissor clipping.
+- Fixed 60 FPS clip capture pacing and parallel JPEG encoding, and removed the white shutter flash overlay.
+- Fixed addon-embedded photo widgets being treated as video clips.
+
 ## [1.1.0] - 2026-12-05
 
 ### Added
