@@ -4,12 +4,12 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Pure-Java normalized zoom and pan state ({@code zoom} in {@code [1.0, 4.0]}, {@code panX/panY} in {@code [0.0, 1.0]})
+ * Pure-Java normalized zoom and pan state ({@code zoom} in {@code [1.0, 8.0]}, {@code panX/panY} in {@code [0.0, 1.0]})
  * for cropping and panning photos, clips, and embedded images inside a journal card.
  */
 public record MediaZoomCrop(double zoom, double panX, double panY) {
 	public static final double MIN_ZOOM = 1.0;
-	public static final double MAX_ZOOM = 4.0;
+	public static final double MAX_ZOOM = 8.0;
 	public static final int VIRTUAL_TEX_SIZE = 10_000;
 	public static final MediaZoomCrop IDENTITY = new MediaZoomCrop(1.0, 0.5, 0.5);
 
