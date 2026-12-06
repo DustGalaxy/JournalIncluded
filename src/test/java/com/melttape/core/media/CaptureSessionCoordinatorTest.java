@@ -26,6 +26,8 @@ class CaptureSessionCoordinatorTest {
 	void enforcesFpsPacingAndPersistsPhotoAndClipEntries() throws Exception {
 		CrossInstanceLibrary library = new CrossInstanceLibrary(this.tempDir.resolve("MeltTape"));
 		MeltTapeConfig cfg = new MeltTapeConfig();
+		cfg.clipBufferEnabled = true;
+		cfg.preSeconds = 10;
 		cfg.maxWidth = 64;
 		cfg.maxHeight = 64;
 		cfg.targetFps = 20; // 50ms interval
@@ -119,6 +121,8 @@ class CaptureSessionCoordinatorTest {
 	void supportsSixtyFpsNanosPacingWithJitterAndPreservesOrder() throws Exception {
 		CrossInstanceLibrary library = new CrossInstanceLibrary(this.tempDir.resolve("MeltTape60"));
 		MeltTapeConfig cfg = new MeltTapeConfig();
+		cfg.clipBufferEnabled = true;
+		cfg.preSeconds = 10;
 		cfg.maxWidth = 64;
 		cfg.maxHeight = 64;
 		cfg.targetFps = 60;
@@ -165,6 +169,47 @@ class CaptureSessionCoordinatorTest {
 					prevTs = ts;
 				}
 			}
+		}
+	}
+
+	@Test
+	void recordsPostRollClipWithZeroPrerollAndZeroBufferedRam() throws Exception {
+		CrossInstanceLibrary library = new CrossInstanceLibrary(this.tempDir.resolve("MeltTapeZeroPre"));
+		MeltTapeConfig cfg = new MeltTapeConfig();
+		assertEquals(0, cfg.preSeconds);
+		assertFalse(cfg.clipBufferEnabled);
+		assertFalse(cfg.isPrerollActive());
+		cfg.maxWidth = 64;
+		cfg.maxHeight = 64;
+		cfg.postSeconds = 1;
+
+		CaptureSessionCoordinator.CaptureContext context = new CaptureSessionCoordinator.CaptureContext(
+				new WorldSource("sp_zero", "Zero Preroll", false, ""),
+				"minecraft:overworld",
+				"minecraft:plains",
+				"Zero Preroll");
+
+		int[] abgr = new int[32 * 24];
+		Arrays.fill(abgr, 0xFF4488BB);
+
+		try (CaptureSessionCoordinator coordinator = new CaptureSessionCoordinator(library, cfg)) {
+			// Idle frame with pre-roll disabled must not accumulate in RAM
+			assertTrue(coordinator.submitRawFrameForBuffer(abgr, 32, 24, 1_000L, cfg, context, null));
+			Thread.sleep(60L);
+			assertEquals(0, coordinator.bufferedFrameCount());
+
+			// Triggering an instant clip still records post-roll frames
+			CompletableFuture<CaptureSessionCoordinator.SavedMediaResult> future = new CompletableFuture<>();
+			coordinator.triggerInstantClip(2_000L, 1, cfg.targetFps, context, future::complete);
+			assertTrue(coordinator.isCapturingPostRoll());
+
+			assertTrue(coordinator.submitRawFrameForBuffer(abgr, 32, 24, 2_200L, cfg, context, null));
+			assertTrue(coordinator.submitRawFrameForBuffer(abgr, 32, 24, 3_100L, cfg, context, null));
+
+			CaptureSessionCoordinator.SavedMediaResult result = future.get(5, TimeUnit.SECONDS);
+			assertEquals(EntryKind.CLIP, result.kind());
+			assertEquals(2, result.frameCount());
+			assertEquals(0, coordinator.bufferedFrameCount());
 		}
 	}
 }

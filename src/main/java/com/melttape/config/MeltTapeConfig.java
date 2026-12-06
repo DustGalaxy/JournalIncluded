@@ -10,9 +10,9 @@ import java.util.Set;
  * Persistent configuration for Melt Tape capture, storage, auto-moments, and UI preferences.
  */
 public final class MeltTapeConfig {
-	public static final int MIN_PRE_SECONDS = 5;
+	public static final int MIN_PRE_SECONDS = 0;
 	public static final int MAX_PRE_SECONDS = 120;
-	public static final int DEFAULT_PRE_SECONDS = 30;
+	public static final int DEFAULT_PRE_SECONDS = 0;
 
 	public static final int MIN_POST_SECONDS = 0;
 	public static final int MAX_POST_SECONDS = 60;
@@ -24,11 +24,11 @@ public final class MeltTapeConfig {
 
 	public static final int MIN_WIDTH = 320;
 	public static final int MAX_WIDTH = 3840;
-	public static final int DEFAULT_WIDTH = 1920;
+	public static final int DEFAULT_WIDTH = 1280;
 
 	public static final int MIN_HEIGHT = 180;
 	public static final int MAX_HEIGHT = 2160;
-	public static final int DEFAULT_HEIGHT = 1080;
+	public static final int DEFAULT_HEIGHT = 720;
 
 	public static final float MIN_JPEG_QUALITY = 0.30f;
 	public static final float MAX_JPEG_QUALITY = 0.98f;
@@ -46,7 +46,7 @@ public final class MeltTapeConfig {
 	public BookCoverStyle defaultBookCover = BookCoverStyle.LEATHER;
 	public PaperStyle defaultPaperStyle = PaperStyle.PARCHMENT;
 	public String libraryPath = "";
-	public boolean clipBufferEnabled = true;
+	public boolean clipBufferEnabled = false;
 	public int preSeconds = DEFAULT_PRE_SECONDS;
 	public int postSeconds = DEFAULT_POST_SECONDS;
 	public int targetFps = DEFAULT_FPS;
@@ -79,6 +79,10 @@ public final class MeltTapeConfig {
 	public Set<String> includedWorlds = new LinkedHashSet<>();
 	public Set<String> disabledAddons = new LinkedHashSet<>();
 
+	public boolean isPrerollActive() {
+		return this.clipBufferEnabled && this.preSeconds > 0;
+	}
+
 	/**
 	 * Clamps numeric settings and normalizes null or invalid collections/strings.
 	 */
@@ -99,6 +103,9 @@ public final class MeltTapeConfig {
 		this.ffmpegPath = this.ffmpegPath == null ? "" : this.ffmpegPath.trim();
 
 		this.preSeconds = clampInt(this.preSeconds, MIN_PRE_SECONDS, MAX_PRE_SECONDS);
+		if (this.preSeconds <= 0) {
+			this.clipBufferEnabled = false;
+		}
 		this.postSeconds = clampInt(this.postSeconds, MIN_POST_SECONDS, MAX_POST_SECONDS);
 		this.targetFps = clampInt(this.targetFps, MIN_FPS, MAX_FPS);
 		this.maxWidth = clampInt(this.maxWidth, MIN_WIDTH, MAX_WIDTH);

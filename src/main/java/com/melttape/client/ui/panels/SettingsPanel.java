@@ -60,6 +60,7 @@ public final class SettingsPanel {
 	private Rect openModsFolderBtn = new Rect(0, 0, 0, 0);
 
 	private Rect backBtn = new Rect(0, 0, 0, 0);
+	private Rect preToggleBtn = new Rect(0, 0, 0, 0);
 	private Rect preMinusBtn = new Rect(0, 0, 0, 0);
 	private Rect prePlusBtn = new Rect(0, 0, 0, 0);
 	private Rect postMinusBtn = new Rect(0, 0, 0, 0);
@@ -122,11 +123,20 @@ public final class SettingsPanel {
 		drawHeaderRule(graphics, left, paper);
 		ly += 17;
 
+		this.preToggleBtn = new Rect(lx + lw - 59, ly, 26, 12);
 		this.preMinusBtn = new Rect(lx + lw - 30, ly, 13, 12);
 		this.prePlusBtn = new Rect(lx + lw - 14, ly, 13, 12);
+		boolean prerollActive = cfg.isPrerollActive();
+		String preValue = prerollActive
+				? cfg.preSeconds + "s"
+				: Component.translatable("melt_tape.settings.preroll_off").getString();
 		SlateTheme.drawPaperText(graphics, font,
-				SlateTheme.ellipsize(font, Component.translatable("melt_tape.screen.settings.pre_seconds").getString() + ": " + cfg.preSeconds + "s", lw - 34),
+				SlateTheme.ellipsize(font, Component.translatable("melt_tape.screen.settings.pre_seconds").getString() + ": " + preValue, lw - 63),
 				lx, ly + 2, paper.textPrimary(), paper);
+		String preChipText = Component.translatable(prerollActive
+				? "melt_tape.settings.addons.enabled"
+				: "melt_tape.settings.addons.disabled").getString();
+		drawInkChip(graphics, font, this.preToggleBtn, SlateTheme.ellipsize(font, preChipText, 22), prerollActive, paper, mouseX, mouseY);
 		drawInkChip(graphics, font, this.preMinusBtn, "-", false, paper, mouseX, mouseY);
 		drawInkChip(graphics, font, this.prePlusBtn, "+", false, paper, mouseX, mouseY);
 		ly += 15;
@@ -454,15 +464,33 @@ public final class SettingsPanel {
 				return true;
 			}
 		}
+		if (this.preToggleBtn.contains(mouseX, mouseY)) {
+			if (cfg.isPrerollActive()) {
+				cfg.clipBufferEnabled = false;
+			} else {
+				cfg.clipBufferEnabled = true;
+				if (cfg.preSeconds <= 0) {
+					cfg.preSeconds = 15;
+				}
+			}
+			cfgMgr.save();
+			reconfigureCapture();
+			JournalSounds.playClick();
+			return true;
+		}
 		if (this.preMinusBtn.contains(mouseX, mouseY)) {
-			cfg.preSeconds -= 5;
+			cfg.preSeconds = Math.max(0, cfg.preSeconds - 5);
+			if (cfg.preSeconds == 0) {
+				cfg.clipBufferEnabled = false;
+			}
 			cfgMgr.save();
 			reconfigureCapture();
 			JournalSounds.playClick();
 			return true;
 		}
 		if (this.prePlusBtn.contains(mouseX, mouseY)) {
-			cfg.preSeconds += 5;
+			cfg.preSeconds = Math.min(MeltTapeConfig.MAX_PRE_SECONDS, cfg.preSeconds + 5);
+			cfg.clipBufferEnabled = true;
 			cfgMgr.save();
 			reconfigureCapture();
 			JournalSounds.playClick();

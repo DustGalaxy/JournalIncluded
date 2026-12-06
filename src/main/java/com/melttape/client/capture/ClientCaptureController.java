@@ -187,6 +187,12 @@ public final class ClientCaptureController {
 			return;
 		}
 		MeltTapeConfig cfg = this.configManager.config();
+		if (!cfg.isPrerollActive() && cfg.postSeconds <= 0 && this.coordinator.bufferedFrameCount() <= 0) {
+			McCompat.sendOverlayMessage(
+					client.player,
+					Component.translatable("melt_tape.toast.clip_zero_duration"));
+			return;
+		}
 		CaptureSessionCoordinator.CaptureContext ctx = buildContext(client, extraTags, exactTitle);
 		long nowMs = System.currentTimeMillis();
 		boolean isAuto = extraTags != null && extraTags.contains("auto");
@@ -266,7 +272,7 @@ public final class ClientCaptureController {
 				cfg.autoTriggerDeath,
 				cfg.autoTriggerClutch,
 				cfg.autoTriggerDimension);
-		if (detected.isPresent() && cfg.clipBufferEnabled && this.coordinator.bufferedFrameCount() > 0) {
+		if (detected.isPresent() && ((cfg.isPrerollActive() && this.coordinator.bufferedFrameCount() > 0) || cfg.postSeconds > 0)) {
 			MomentReason reason = detected.get();
 			Component reasonLabel = Component.translatable(reason.translationKey());
 			String exactTitle = buildReasonTitle(reason, dim);
@@ -317,10 +323,10 @@ public final class ClientCaptureController {
 			return;
 		}
 		MeltTapeConfig cfg = this.configManager.config();
-		if (!cfg.autoMomentsEnabled || !cfg.autoTriggerAdvancements || !cfg.clipBufferEnabled) {
+		if (!cfg.autoMomentsEnabled || !cfg.autoTriggerAdvancements) {
 			return;
 		}
-		if (this.coordinator.bufferedFrameCount() <= 0) {
+		if ((!cfg.isPrerollActive() || this.coordinator.bufferedFrameCount() <= 0) && cfg.postSeconds <= 0) {
 			return;
 		}
 		AdvancementInfo info = toAdvancementInfo(node);
@@ -383,10 +389,10 @@ public final class ClientCaptureController {
 			return;
 		}
 		MeltTapeConfig cfg = this.configManager.config();
-		if (!cfg.autoMomentsEnabled || !cfg.autoTriggerBoss || !cfg.clipBufferEnabled) {
+		if (!cfg.autoMomentsEnabled || !cfg.autoTriggerBoss) {
 			return;
 		}
-		if (this.coordinator.bufferedFrameCount() <= 0) {
+		if ((!cfg.isPrerollActive() || this.coordinator.bufferedFrameCount() <= 0) && cfg.postSeconds <= 0) {
 			return;
 		}
 		long nowMs = System.currentTimeMillis();
@@ -489,10 +495,12 @@ public final class ClientCaptureController {
 		boolean takePhoto = phase == effectivePhotoPhase && this.photoRequested.compareAndSet(true, false);
 		boolean canReadback = !this.readbackInFlight.get();
 		long nowMs = System.currentTimeMillis();
+		boolean wantPreroll = cfg.isPrerollActive();
+		boolean activePostRoll = this.coordinator.isCapturingPostRoll();
 		boolean takeBufferFrame = !takePhoto
 				&& canReadback
 				&& phase == cfg.captureHudMode
-				&& cfg.clipBufferEnabled
+				&& (wantPreroll || activePostRoll)
 				&& McCompat.currentScreen(client) == null
 				&& this.coordinator.shouldCaptureFrameNanos(System.nanoTime(), cfg.targetFps);
 

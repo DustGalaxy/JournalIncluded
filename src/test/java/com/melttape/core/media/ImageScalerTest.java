@@ -62,4 +62,22 @@ class ImageScalerTest {
 		assertEquals((byte) 0xFF, jpegB[0]);
 		assertEquals((byte) 0xD8, jpegB[1]);
 	}
+
+	@Test
+	void convertAndScaleAbgrToArgbHandlesInPlaceAndEvenDownscale() {
+		int[] sameSize = new int[] {0xFF112233, 0xFF445566, 0xFF778899, 0xFFAABBCC};
+		ImageScaler.ScaledImage same = ImageScaler.convertAndScaleAbgrToArgb(sameSize, 2, 2, 10, 10, true);
+		assertEquals(2, same.width());
+		assertEquals(2, same.height());
+		assertEquals(sameSize, same.argbPixels());
+		assertEquals(0xFF332211, same.argbPixels()[0]);
+
+		int[] large = new int[40 * 30];
+		Arrays.fill(large, 0xFF112233);
+		ImageScaler.ScaledImage scaled = ImageScaler.convertAndScaleAbgrToArgb(large, 40, 30, 19, 15, true);
+		assertEquals(0, scaled.width() % 2);
+		assertEquals(0, scaled.height() % 2);
+		assertTrue(scaled.width() <= 19 && scaled.height() <= 15);
+		assertEquals(0xFF332211, scaled.argbPixels()[0]);
+	}
 }

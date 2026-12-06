@@ -24,8 +24,8 @@ public final class ClipRingBuffer {
 		if (maxPreDurationMs < 0L) {
 			throw new IllegalArgumentException("maxPreDurationMs must be non-negative");
 		}
-		if (maxPreFrames <= 0) {
-			throw new IllegalArgumentException("maxPreFrames must be positive");
+		if (maxPreFrames < 0) {
+			throw new IllegalArgumentException("maxPreFrames must be non-negative");
 		}
 		if (maxMemoryBytes <= 0L) {
 			throw new IllegalArgumentException("maxMemoryBytes must be positive");
@@ -41,7 +41,8 @@ public final class ClipRingBuffer {
 		this.currentBytes += frame.byteSize();
 		evictPreRoll(frame.timestampMs());
 
-		if (this.activeCapture != null) {
+		if (this.activeCapture != null
+				&& (this.maxPreFrames > 0 || frame.timestampMs() >= this.activeCapture.triggerTimestampMs)) {
 			this.activeCapture.frames.add(frame);
 			if (frame.timestampMs() - this.activeCapture.triggerTimestampMs >= this.activeCapture.postDurationMs) {
 				finalizeActiveCapture();

@@ -29,8 +29,13 @@ class ConfigManagerTest {
 		assertEquals(PaperStyle.PARCHMENT, manager.config().defaultPaperStyle);
 		assertTrue(manager.config().autoMomentsEnabled);
 		assertEquals(CaptureHudMode.POST_HUD, manager.config().captureHudMode);
-		assertEquals(30, manager.config().preSeconds);
+		assertEquals(0, manager.config().preSeconds);
 		assertEquals(15, manager.config().postSeconds);
+		assertEquals(30, manager.config().targetFps);
+		assertEquals(1280, manager.config().maxWidth);
+		assertEquals(720, manager.config().maxHeight);
+		assertFalse(manager.config().clipBufferEnabled);
+		assertFalse(manager.config().isPrerollActive());
 
 		manager.config().uiTheme = UiTheme.LIGHT_PAPER;
 		manager.config().defaultBookCover = BookCoverStyle.EMERALD;
@@ -71,7 +76,7 @@ class ConfigManagerTest {
 		manager.load();
 
 		assertEquals(UiTheme.DARK_SLATE, manager.config().uiTheme);
-		assertTrue(manager.config().clipBufferEnabled);
+		assertFalse(manager.config().clipBufferEnabled);
 		assertFalse(manager.config().spyglassCameraEnabled);
 	}
 

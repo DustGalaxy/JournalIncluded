@@ -307,5 +307,7 @@
   "melt_tape.settings.addons.empty_hint": "Drop Journal Included addon .jar mods (using the journal_included_addon entrypoint) into your mods/ folder and restart Minecraft. Installed addons can be viewed and toggled here.",
   "melt_tape.settings.addons.enabled": "ON",
   "melt_tape.settings.addons.disabled": "OFF",
-  "melt_tape.settings.addons.components": "%s feature(s)"
+  "melt_tape.settings.addons.components": "%s feature(s)",
+  "melt_tape.settings.preroll_off": "OFF",
+  "melt_tape.toast.clip_zero_duration": "Pre-roll and Post-roll are both 0s — enable Pre-roll or increase Post-roll in Settings"
 }

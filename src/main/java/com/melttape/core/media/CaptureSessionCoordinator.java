@@ -158,6 +158,7 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 	private long lastCaptureTimestampMs = Long.MIN_VALUE;
 	private long lastCaptureNanos = Long.MIN_VALUE;
 	private long postRollDeadlineMs = Long.MAX_VALUE;
+	private boolean configuredPrerollActive;
 	private int configuredPreSeconds;
 	private int configuredFps;
 	private PendingClipRequest pendingClipRequest;
@@ -177,6 +178,7 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 		}
 		this.maxMemoryBytes = maxMemoryBytes;
 		config.sanitize();
+		this.configuredPrerollActive = config.isPrerollActive();
 		this.configuredPreSeconds = config.preSeconds;
 		this.configuredFps = config.targetFps;
 		this.ringBuffer = createRingBuffer(config, maxMemoryBytes);
@@ -184,16 +186,21 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 		this.encodeExecutor = Executors.newFixedThreadPool(encodeThreads, r -> {
 			Thread t = new Thread(r, "melt-tape-jpeg-worker");
 			t.setDaemon(true);
+			t.setPriority(Thread.MIN_PRIORITY);
 			return t;
 		});
 		this.executor = Executors.newSingleThreadExecutor(r -> {
 			Thread t = new Thread(r, "melt-tape-encoder");
 			t.setDaemon(true);
+			t.setPriority(Thread.MIN_PRIORITY);
 			return t;
 		});
 	}
 
 	private static ClipRingBuffer createRingBuffer(MeltTapeConfig cfg, long maxMemoryBytes) {
+		if (!cfg.isPrerollActive()) {
+			return new ClipRingBuffer(0L, 0, maxMemoryBytes);
+		}
 		long maxDurationMs = Math.max(1000L, cfg.preSeconds * 1000L);
 		int maxFrames = Math.max(10, cfg.preSeconds * cfg.targetFps);
 		return new ClipRingBuffer(maxDurationMs, maxFrames, maxMemoryBytes);
@@ -247,7 +254,11 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 	public synchronized void reconfigure(MeltTapeConfig config) {
 		Objects.requireNonNull(config, "config must not be null");
 		config.sanitize();
-		if (config.preSeconds != this.configuredPreSeconds || config.targetFps != this.configuredFps) {
+		boolean nextPreroll = config.isPrerollActive();
+		if (nextPreroll != this.configuredPrerollActive
+				|| config.preSeconds != this.configuredPreSeconds
+				|| config.targetFps != this.configuredFps) {
+			this.configuredPrerollActive = nextPreroll;
 			this.configuredPreSeconds = config.preSeconds;
 			this.configuredFps = config.targetFps;
 			this.ringBuffer = createRingBuffer(config, this.maxMemoryBytes);
@@ -326,8 +337,8 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 
 		CompletableFuture<VideoFrame> encodedFuture = CompletableFuture.supplyAsync(() -> {
 			try {
-				int[] argb = ImageScaler.abgrToArgbInPlace(abgrPixels);
-				ImageScaler.ScaledImage scaled = ImageScaler.scaleToFitInPlace(argb, srcW, srcH, maxW, maxH, true);
+				ImageScaler.ScaledImage scaled = ImageScaler.convertAndScaleAbgrToArgb(
+						abgrPixels, srcW, srcH, maxW, maxH, true);
 				byte[] jpeg = ImageScaler.encodeJpeg(scaled.argbPixels(), scaled.width(), scaled.height(), jpegQuality);
 				return new VideoFrame(timestampMs, scaled.width(), scaled.height(), jpeg);
 			} catch (IOException ex) {

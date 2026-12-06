@@ -99,6 +99,32 @@ public final class ImageScaler {
 		return scaleToFitInternal(srcArgb, srcW, srcH, maxW, maxH, enforceEvenDimensions, false);
 	}
 
+	/**
+	 * Converts ABGR ({@code 0xAABBGGRR}) pixels to ARGB ({@code 0xAARRGGBB}) and scales to fit
+	 * within {@code maxW x maxH} in a single fixed-point bilinear pass. When dimensions already
+	 * match, converts in place without allocating a second buffer.
+	 */
+	public static ScaledImage convertAndScaleAbgrToArgb(
+			int[] abgr,
+			int srcW,
+			int srcH,
+			int maxW,
+			int maxH,
+			boolean enforceEvenDimensions) {
+		Objects.requireNonNull(abgr, "abgr must not be null");
+		validateDimensions(abgr, srcW, srcH, maxW, maxH);
+
+		int[] dims = computeTargetDimensions(srcW, srcH, maxW, maxH, enforceEvenDimensions);
+		int dstW = dims[0];
+		int dstH = dims[1];
+		if (dstW == srcW && dstH == srcH) {
+			abgrToArgbInPlace(abgr);
+			return new ScaledImage(dstW, dstH, abgr);
+		}
+		int[] dst = bilerpDownscaleFixedPoint(abgr, srcW, srcH, dstW, dstH, true);
+		return new ScaledImage(dstW, dstH, dst);
+	}
+
 	private static ScaledImage scaleToFitInternal(
 			int[] srcArgb,
 			int srcW,
@@ -108,13 +134,40 @@ public final class ImageScaler {
 			boolean enforceEvenDimensions,
 			boolean copyWhenSameSize) {
 		Objects.requireNonNull(srcArgb, "srcArgb must not be null");
+		validateDimensions(srcArgb, srcW, srcH, maxW, maxH);
+
+		int[] dims = computeTargetDimensions(srcW, srcH, maxW, maxH, enforceEvenDimensions);
+		int dstW = dims[0];
+		int dstH = dims[1];
+
+		if (dstW == srcW && dstH == srcH) {
+			if (!copyWhenSameSize) {
+				return new ScaledImage(dstW, dstH, srcArgb);
+			}
+			int[] copy = new int[srcW * srcH];
+			System.arraycopy(srcArgb, 0, copy, 0, copy.length);
+			return new ScaledImage(dstW, dstH, copy);
+		}
+
+		int[] dst = bilerpDownscaleFixedPoint(srcArgb, srcW, srcH, dstW, dstH, false);
+		return new ScaledImage(dstW, dstH, dst);
+	}
+
+	private static void validateDimensions(int[] pixels, int srcW, int srcH, int maxW, int maxH) {
 		if (srcW <= 0 || srcH <= 0 || maxW <= 0 || maxH <= 0) {
 			throw new IllegalArgumentException("Image dimensions must be positive");
 		}
-		if (srcArgb.length < srcW * srcH) {
-			throw new IllegalArgumentException("srcArgb length is smaller than srcW * srcH");
+		if (pixels.length < srcW * srcH) {
+			throw new IllegalArgumentException("pixel buffer length is smaller than srcW * srcH");
 		}
+	}
 
+	private static int[] computeTargetDimensions(
+			int srcW,
+			int srcH,
+			int maxW,
+			int maxH,
+			boolean enforceEvenDimensions) {
 		int dstW = srcW;
 		int dstH = srcH;
 		if (srcW > maxW || srcH > maxH) {
@@ -133,44 +186,71 @@ public final class ImageScaler {
 				dstH = maxH & ~1;
 			}
 		}
+		return new int[] {dstW, dstH};
+	}
 
-		if (dstW == srcW && dstH == srcH) {
-			if (!copyWhenSameSize) {
-				return new ScaledImage(dstW, dstH, srcArgb);
-			}
-			int[] copy = new int[srcW * srcH];
-			System.arraycopy(srcArgb, 0, copy, 0, copy.length);
-			return new ScaledImage(dstW, dstH, copy);
+	private static int[] bilerpDownscaleFixedPoint(
+			int[] src,
+			int srcW,
+			int srcH,
+			int dstW,
+			int dstH,
+			boolean swapAbgrToArgb) {
+		int[] x0Arr = new int[dstW];
+		int[] x1Arr = new int[dstW];
+		int[] fxArr = new int[dstW];
+		double xRatio = (double) srcW / dstW;
+		for (int x = 0; x < dstW; x++) {
+			double sx = (x + 0.5) * xRatio - 0.5;
+			int ix0 = clampIndex((int) Math.floor(sx), srcW);
+			x0Arr[x] = ix0;
+			x1Arr[x] = clampIndex(ix0 + 1, srcW);
+			fxArr[x] = Math.max(0, Math.min(256, (int) Math.round((sx - ix0) * 256.0)));
 		}
 
 		int[] dst = new int[dstW * dstH];
-		double xRatio = (double) srcW / dstW;
 		double yRatio = (double) srcH / dstH;
 		for (int y = 0; y < dstH; y++) {
 			double sy = (y + 0.5) * yRatio - 0.5;
 			int y0 = clampIndex((int) Math.floor(sy), srcH);
 			int y1 = clampIndex(y0 + 1, srcH);
-			double fy = Math.max(0.0, sy - y0);
+			int fy = Math.max(0, Math.min(256, (int) Math.round((sy - y0) * 256.0)));
+			int invFy = 256 - fy;
 
 			int row0 = y0 * srcW;
 			int row1 = y1 * srcW;
 			int dstRow = y * dstW;
 			for (int x = 0; x < dstW; x++) {
-				double sx = (x + 0.5) * xRatio - 0.5;
-				int x0 = clampIndex((int) Math.floor(sx), srcW);
-				int x1 = clampIndex(x0 + 1, srcW);
-				double fx = Math.max(0.0, sx - x0);
+				int ix0 = x0Arr[x];
+				int ix1 = x1Arr[x];
+				int fx = fxArr[x];
+				int invFx = 256 - fx;
 
-				dst[dstRow + x] = bilerpArgb(
-						srcArgb[row0 + x0],
-						srcArgb[row0 + x1],
-						srcArgb[row1 + x0],
-						srcArgb[row1 + x1],
-						fx,
-						fy);
+				int c00 = src[row0 + ix0];
+				int c10 = src[row0 + ix1];
+				int c01 = src[row1 + ix0];
+				int c11 = src[row1 + ix1];
+
+				int w00 = invFx * invFy;
+				int w10 = fx * invFy;
+				int w01 = invFx * fy;
+				int w11 = fx * fy;
+
+				int a = (((c00 >>> 24) & 0xFF) * w00 + ((c10 >>> 24) & 0xFF) * w10
+						+ ((c01 >>> 24) & 0xFF) * w01 + ((c11 >>> 24) & 0xFF) * w11 + 32768) >>> 16;
+				int c16 = (((c00 >>> 16) & 0xFF) * w00 + ((c10 >>> 16) & 0xFF) * w10
+						+ ((c01 >>> 16) & 0xFF) * w01 + ((c11 >>> 16) & 0xFF) * w11 + 32768) >>> 16;
+				int g = (((c00 >>> 8) & 0xFF) * w00 + ((c10 >>> 8) & 0xFF) * w10
+						+ ((c01 >>> 8) & 0xFF) * w01 + ((c11 >>> 8) & 0xFF) * w11 + 32768) >>> 16;
+				int c0 = ((c00 & 0xFF) * w00 + (c10 & 0xFF) * w10
+						+ (c01 & 0xFF) * w01 + (c11 & 0xFF) * w11 + 32768) >>> 16;
+
+				int r = swapAbgrToArgb ? c0 : c16;
+				int b = swapAbgrToArgb ? c16 : c0;
+				dst[dstRow + x] = (a << 24) | (r << 16) | (g << 8) | b;
 			}
 		}
-		return new ScaledImage(dstW, dstH, dst);
+		return dst;
 	}
 
 	public static byte[] encodeJpeg(int[] argb, int width, int height, float quality) throws IOException {
@@ -238,20 +318,5 @@ public final class ImageScaler {
 
 	private static int clampIndex(int idx, int limit) {
 		return Math.max(0, Math.min(limit - 1, idx));
-	}
-
-	private static int bilerpArgb(int c00, int c10, int c01, int c11, double fx, double fy) {
-		int a = bilerpChannel((c00 >>> 24) & 0xFF, (c10 >>> 24) & 0xFF, (c01 >>> 24) & 0xFF, (c11 >>> 24) & 0xFF, fx, fy);
-		int r = bilerpChannel((c00 >>> 16) & 0xFF, (c10 >>> 16) & 0xFF, (c01 >>> 16) & 0xFF, (c11 >>> 16) & 0xFF, fx, fy);
-		int g = bilerpChannel((c00 >>> 8) & 0xFF, (c10 >>> 8) & 0xFF, (c01 >>> 8) & 0xFF, (c11 >>> 8) & 0xFF, fx, fy);
-		int b = bilerpChannel(c00 & 0xFF, c10 & 0xFF, c01 & 0xFF, c11 & 0xFF, fx, fy);
-		return (a << 24) | (r << 16) | (g << 8) | b;
-	}
-
-	private static int bilerpChannel(int v00, int v10, int v01, int v11, double fx, double fy) {
-		double top = v00 + (v10 - v00) * fx;
-		double bot = v01 + (v11 - v01) * fx;
-		int val = (int) Math.round(top + (bot - top) * fy);
-		return Math.max(0, Math.min(255, val));
 	}
 }

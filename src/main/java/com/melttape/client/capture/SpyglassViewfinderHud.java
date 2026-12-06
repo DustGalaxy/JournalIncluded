@@ -85,8 +85,11 @@ public final class SpyglassViewfinderHud {
 
 		// Top-left compact CAM / REC status pill inside the glass
 		boolean pulse = ((System.currentTimeMillis() / 600L) & 1L) == 0L;
-		int dotCol = cfg.clipBufferEnabled ? (pulse ? 0xFFEF4444 : 0xAA991B1B) : 0xFF38BDF8;
-		String camText = cfg.clipBufferEnabled ? "REC" : "CAM";
+		ClientCaptureController capture = ClientCaptureController.instance();
+		boolean recActive = cfg.isPrerollActive()
+				|| (capture != null && capture.coordinator().isCapturingPostRoll());
+		int dotCol = recActive ? (pulse ? 0xFFEF4444 : 0xAA991B1B) : 0xFF38BDF8;
+		String camText = recActive ? "REC" : "CAM";
 		int camW = 10 + font.width(camText) + 5;
 		int topY = y0 + 6;
 		int leftX = x0 + 6;
