@@ -3,28 +3,110 @@ package com.melttape.core.media;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.Objects;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
-import javax.imageio.stream.ImageOutputStream;
+import javax.imageio.stream.ImageOutputStreamImpl;
 
 /**
  * Pure-Java pixel conversion, aspect-preserving scaling, and JPEG/PNG encoding utilities.
  */
 public final class ImageScaler {
+	private static final class DirectByteArrayImageOutputStream extends ImageOutputStreamImpl {
+		private byte[] buf = new byte[128 * 1024];
+		private int count = 0;
+
+		void resetStream() {
+			this.count = 0;
+			this.streamPos = 0L;
+			this.bitOffset = 0;
+			this.flushedPos = 0L;
+		}
+
+		byte[] toByteArray() {
+			return Arrays.copyOf(this.buf, this.count);
+		}
+
+		private void ensureCapacity(int minCapacity) {
+			if (minCapacity > this.buf.length) {
+				this.buf = Arrays.copyOf(this.buf, Math.max(this.buf.length << 1, minCapacity));
+			}
+		}
+
+		@Override
+		public void write(int b) throws IOException {
+			checkClosed();
+			flushBits();
+			int pos = (int) this.streamPos;
+			ensureCapacity(pos + 1);
+			this.buf[pos] = (byte) b;
+			this.streamPos = pos + 1L;
+			if (pos + 1 > this.count) {
+				this.count = pos + 1;
+			}
+		}
+
+		@Override
+		public void write(byte[] b, int off, int len) throws IOException {
+			checkClosed();
+			flushBits();
+			if (len <= 0) {
+				return;
+			}
+			int pos = (int) this.streamPos;
+			ensureCapacity(pos + len);
+			System.arraycopy(b, off, this.buf, pos, len);
+			this.streamPos = pos + len;
+			if (pos + len > this.count) {
+				this.count = pos + len;
+			}
+		}
+
+		@Override
+		public int read() {
+			return -1;
+		}
+
+		@Override
+		public int read(byte[] b, int off, int len) {
+			return -1;
+		}
+
+		@Override
+		public long length() {
+			return this.count;
+		}
+
+		@Override
+		public void close() {
+			// Reusable per-thread stream; do not close underlying buffer.
+		}
+	}
+
 	private static final class JpegEncoderState {
 		BufferedImage reusableImage;
 		int imageW;
 		int imageH;
 		final ImageWriter writer;
-		final ByteArrayOutputStream baos = new ByteArrayOutputStream(128 * 1024);
+		final ImageWriteParam writeParam;
+		final DirectByteArrayImageOutputStream ios = new DirectByteArrayImageOutputStream();
 
 		JpegEncoderState() {
 			Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
 			this.writer = writers.hasNext() ? writers.next() : null;
+			if (this.writer != null) {
+				ImageWriteParam param = this.writer.getDefaultWriteParam();
+				if (param.canWriteCompressed()) {
+					param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+				}
+				this.writeParam = param;
+			} else {
+				this.writeParam = null;
+			}
 		}
 
 		BufferedImage acquireImage(int w, int h) {
@@ -267,17 +349,14 @@ public final class ImageScaler {
 		int[] dst = ((java.awt.image.DataBufferInt) image.getRaster().getDataBuffer()).getData();
 		System.arraycopy(argb, 0, dst, 0, width * height);
 
-		state.baos.reset();
-		try (ImageOutputStream ios = ImageIO.createImageOutputStream(state.baos)) {
-			state.writer.setOutput(ios);
-			ImageWriteParam param = state.writer.getDefaultWriteParam();
-			if (param.canWriteCompressed()) {
-				param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-				param.setCompressionQuality(clampedQuality);
+		state.ios.resetStream();
+		try {
+			state.writer.setOutput(state.ios);
+			if (state.writeParam.canWriteCompressed()) {
+				state.writeParam.setCompressionQuality(clampedQuality);
 			}
-			state.writer.write(null, new IIOImage(image, null, null), param);
-			ios.flush();
-			return state.baos.toByteArray();
+			state.writer.write(null, new IIOImage(image, null, null), state.writeParam);
+			return state.ios.toByteArray();
 		} finally {
 			state.writer.setOutput(null);
 		}

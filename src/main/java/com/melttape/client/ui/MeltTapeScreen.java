@@ -1101,6 +1101,7 @@ public final class MeltTapeScreen extends Screen {
 		persistLastOpenedBookState();
 		this.musicPlayer.close();
 		this.clipPlayer.close();
+		SlateTheme.releaseBookCache();
 		if (!this.closingScreen) {
 			JournalSounds.playBookClose();
 		}

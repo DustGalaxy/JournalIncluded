@@ -19,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -30,6 +31,15 @@ import java.util.zip.ZipFile;
 public final class CustomAssetCatalog {
 	private static final Gson GSON = new Gson();
 	private static final Gson PRETTY_GSON = new GsonBuilder().setPrettyPrinting().create();
+	private static final long BADGE_CACHE_TTL_MS = 2_000L;
+	private static final ConcurrentHashMap<Path, CachedBadges> BADGE_CACHE = new ConcurrentHashMap<>();
+
+	private record CachedBadges(long expiresAtMs, List<ItemBadgeStyle> styles) {
+	}
+
+	public static void invalidateCache() {
+		BADGE_CACHE.clear();
+	}
 
 	public record CustomAsset(String id, String displayName, Path filePath) {
 	}
@@ -97,7 +107,13 @@ public final class CustomAssetCatalog {
 			return List.of();
 		}
 		Path badgesDir = libraryRoot.resolve("assets").resolve("badges").toAbsolutePath().normalize();
+		long now = System.currentTimeMillis();
+		CachedBadges cached = BADGE_CACHE.get(badgesDir);
+		if (cached != null && now < cached.expiresAtMs()) {
+			return cached.styles();
+		}
 		if (!Files.isDirectory(badgesDir)) {
+			BADGE_CACHE.put(badgesDir, new CachedBadges(now + BADGE_CACHE_TTL_MS, List.of()));
 			return List.of();
 		}
 
@@ -184,7 +200,9 @@ public final class CustomAssetCatalog {
 					false,
 					png.filePath()));
 		}
-		return List.copyOf(styles);
+		List<ItemBadgeStyle> result = List.copyOf(styles);
+		BADGE_CACHE.put(badgesDir, new CachedBadges(System.currentTimeMillis() + BADGE_CACHE_TTL_MS, result));
+		return result;
 	}
 
 	public static ItemBadgeStyle saveCustomBadgeStyle(Path libraryRoot, ItemBadgeStyle style) throws IOException {
@@ -228,6 +246,7 @@ public final class CustomAssetCatalog {
 		} finally {
 			Files.deleteIfExists(tmp);
 		}
+		BADGE_CACHE.remove(badgesDir);
 
 		return new ItemBadgeStyle(
 				"custom:" + slug,
