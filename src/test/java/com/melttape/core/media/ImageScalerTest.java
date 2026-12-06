@@ -80,4 +80,25 @@ class ImageScalerTest {
 		assertTrue(scaled.width() <= 19 && scaled.height() <= 15);
 		assertEquals(0xFF332211, scaled.argbPixels()[0]);
 	}
+
+	@Test
+	void encodeJpegAndEncodeJpegFromAbgrPreserveRgbChannelOrder() throws Exception {
+		int[] argb = new int[16 * 16];
+		Arrays.fill(argb, 0xFFE04020); // ARGB red-orange
+		byte[] fromArgb = ImageScaler.encodeJpeg(argb, 16, 16, 0.92f);
+		var decodedArgb = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(fromArgb));
+		int rgb1 = decodedArgb.getRGB(8, 8);
+		assertTrue(((rgb1 >>> 16) & 0xFF) > 180, "Expected high R from ARGB");
+		assertTrue(((rgb1 >>> 8) & 0xFF) < 100, "Expected low G from ARGB");
+		assertTrue((rgb1 & 0xFF) < 80, "Expected low B from ARGB");
+
+		int[] abgr = new int[16 * 16];
+		Arrays.fill(abgr, 0xFF2040E0); // ABGR red-orange
+		byte[] fromAbgr = ImageScaler.encodeJpegFromAbgr(abgr, 16, 16, 0.92f);
+		var decodedAbgr = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(fromAbgr));
+		int rgb2 = decodedAbgr.getRGB(8, 8);
+		assertTrue(((rgb2 >>> 16) & 0xFF) > 180, "Expected high R from ABGR");
+		assertTrue(((rgb2 >>> 8) & 0xFF) < 100, "Expected low G from ABGR");
+		assertTrue((rgb2 & 0xFF) < 80, "Expected low B from ABGR");
+	}
 }

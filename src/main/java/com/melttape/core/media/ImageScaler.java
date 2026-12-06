@@ -111,7 +111,7 @@ public final class ImageScaler {
 
 		BufferedImage acquireImage(int w, int h) {
 			if (this.reusableImage == null || this.imageW != w || this.imageH != h) {
-				this.reusableImage = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+				this.reusableImage = new BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR);
 				this.imageW = w;
 				this.imageH = h;
 			}
@@ -336,7 +336,25 @@ public final class ImageScaler {
 	}
 
 	public static byte[] encodeJpeg(int[] argb, int width, int height, float quality) throws IOException {
-		validateImageBuffer(argb, width, height);
+		return encodeJpegInternal(argb, width, height, quality, false);
+	}
+
+	/**
+	 * Encodes {@code 0xAABBGGRR} (ABGR) pixels directly into JPEG without an intermediate
+	 * {@code abgrToArgb} pass, using {@link BufferedImage#TYPE_3BYTE_BGR} to match
+	 * {@code JPEGImageWriter}'s native raster layout.
+	 */
+	public static byte[] encodeJpegFromAbgr(int[] abgr, int width, int height, float quality) throws IOException {
+		return encodeJpegInternal(abgr, width, height, quality, true);
+	}
+
+	private static byte[] encodeJpegInternal(
+			int[] pixels,
+			int width,
+			int height,
+			float quality,
+			boolean inputIsAbgr) throws IOException {
+		validateImageBuffer(pixels, width, height);
 		float clampedQuality = Float.isNaN(quality) || Float.isInfinite(quality)
 				? 0.82f
 				: Math.max(0.30f, Math.min(0.98f, quality));
@@ -346,8 +364,23 @@ public final class ImageScaler {
 			throw new IOException("No JPEG ImageWriter available");
 		}
 		BufferedImage image = state.acquireImage(width, height);
-		int[] dst = ((java.awt.image.DataBufferInt) image.getRaster().getDataBuffer()).getData();
-		System.arraycopy(argb, 0, dst, 0, width * height);
+		byte[] dst = ((java.awt.image.DataBufferByte) image.getRaster().getDataBuffer()).getData();
+		int pixelCount = width * height;
+		if (inputIsAbgr) {
+			for (int i = 0, j = 0; i < pixelCount; i++, j += 3) {
+				int p = pixels[i];
+				dst[j] = (byte) ((p >>> 16) & 0xFF);
+				dst[j + 1] = (byte) ((p >>> 8) & 0xFF);
+				dst[j + 2] = (byte) (p & 0xFF);
+			}
+		} else {
+			for (int i = 0, j = 0; i < pixelCount; i++, j += 3) {
+				int p = pixels[i];
+				dst[j] = (byte) (p & 0xFF);
+				dst[j + 1] = (byte) ((p >>> 8) & 0xFF);
+				dst[j + 2] = (byte) ((p >>> 16) & 0xFF);
+			}
+		}
 
 		state.ios.resetStream();
 		try {

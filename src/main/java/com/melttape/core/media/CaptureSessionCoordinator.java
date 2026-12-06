@@ -337,6 +337,10 @@ public final class CaptureSessionCoordinator implements AutoCloseable {
 
 		CompletableFuture<VideoFrame> encodedFuture = CompletableFuture.supplyAsync(() -> {
 			try {
+				if (srcW <= maxW && srcH <= maxH && (srcW & 1) == 0 && (srcH & 1) == 0) {
+					byte[] jpeg = ImageScaler.encodeJpegFromAbgr(abgrPixels, srcW, srcH, jpegQuality);
+					return new VideoFrame(timestampMs, srcW, srcH, jpeg);
+				}
 				ImageScaler.ScaledImage scaled = ImageScaler.convertAndScaleAbgrToArgb(
 						abgrPixels, srcW, srcH, maxW, maxH, true);
 				byte[] jpeg = ImageScaler.encodeJpeg(scaled.argbPixels(), scaled.width(), scaled.height(), jpegQuality);

@@ -311,13 +311,18 @@ public final class McCompat {
 	}
 
 	public static void takeScreenshot(Minecraft mc, Consumer<NativeImage> callback) {
+		takeScreenshot(mc, 1, callback);
+	}
+
+	public static void takeScreenshot(Minecraft mc, int downscaleFactor, Consumer<NativeImage> callback) {
 		if (mc == null || callback == null) {
 			return;
 		}
+		int factor = Math.max(1, downscaleFactor);
 		//? if >=26.1 {
-		Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), callback);
+		Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), factor, callback);
 		//? } else if >=1.21.5 {
-		/*Screenshot.takeScreenshot(mc.getMainRenderTarget(), callback);*/
+		/*Screenshot.takeScreenshot(mc.getMainRenderTarget(), factor, callback);*/
 		//? } else {
 		/*NativeImage img = Screenshot.takeScreenshot(mc.getMainRenderTarget());
 		if (img != null) {

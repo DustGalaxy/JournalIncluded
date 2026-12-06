@@ -156,8 +156,9 @@ public final class SettingsPanel {
 		SlateTheme.drawPaperText(graphics, font,
 				SlateTheme.ellipsize(font, Component.translatable("melt_tape.screen.settings.capture_fps").getString() + ": " + cfg.targetFps, lw - 70),
 				lx, ly + 2, paper.textPrimary(), paper);
-		boolean is720p = cfg.maxHeight <= 720;
-		drawInkChip(graphics, font, this.resToggleBtn, is720p ? "720p" : "1080p", is720p, paper, mouseX, mouseY);
+		String resLabel = cfg.maxHeight <= 480 ? "480p" : (cfg.maxHeight <= 720 ? "720p" : "1080p");
+		boolean resActive = cfg.maxHeight <= 720;
+		drawInkChip(graphics, font, this.resToggleBtn, resLabel, resActive, paper, mouseX, mouseY);
 		drawInkChip(graphics, font, this.fpsMinusBtn, "-", false, paper, mouseX, mouseY);
 		drawInkChip(graphics, font, this.fpsPlusBtn, "+", false, paper, mouseX, mouseY);
 		ly += 15;
@@ -509,9 +510,16 @@ public final class SettingsPanel {
 			return true;
 		}
 		if (this.resToggleBtn.contains(mouseX, mouseY)) {
-			boolean currently720p = cfg.maxHeight <= 720;
-			cfg.maxWidth = currently720p ? 1920 : 1280;
-			cfg.maxHeight = currently720p ? 1080 : 720;
+			if (cfg.maxHeight <= 480) {
+				cfg.maxWidth = 1280;
+				cfg.maxHeight = 720;
+			} else if (cfg.maxHeight <= 720) {
+				cfg.maxWidth = 1920;
+				cfg.maxHeight = 1080;
+			} else {
+				cfg.maxWidth = 854;
+				cfg.maxHeight = 480;
+			}
 			cfgMgr.save();
 			reconfigureCapture();
 			JournalSounds.playClick();

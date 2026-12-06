@@ -515,8 +515,9 @@ public final class ClientCaptureController {
 		}
 
 		CaptureSessionCoordinator.CaptureContext context = takePhoto ? buildContext(client) : null;
+		int downscale = takePhoto ? 1 : computeScreenshotDownscale(client, cfg);
 		try {
-			McCompat.takeScreenshot(client, nativeImage -> {
+			McCompat.takeScreenshot(client, downscale, nativeImage -> {
 				try (NativeImage img = nativeImage) {
 					int width = img.getWidth();
 					int height = img.getHeight();
@@ -538,6 +539,19 @@ public final class ClientCaptureController {
 			this.readbackInFlight.set(false);
 			LOGGER.warn("Failed to schedule GPU frame readback", ex);
 		}
+	}
+
+	private static int computeScreenshotDownscale(Minecraft client, MeltTapeConfig cfg) {
+		if (client == null || client.getWindow() == null || cfg == null) {
+			return 1;
+		}
+		int fbW = client.getWindow().getWidth();
+		int fbH = client.getWindow().getHeight();
+		if (fbW <= 0 || fbH <= 0 || cfg.maxWidth <= 0 || cfg.maxHeight <= 0) {
+			return 1;
+		}
+		int factor = Math.min(fbW / cfg.maxWidth, fbH / cfg.maxHeight);
+		return Math.max(1, Math.min(4, factor));
 	}
 
 	private static CaptureSessionCoordinator.CaptureContext buildContext(Minecraft client) {
