@@ -95,9 +95,14 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 				cfg.defaultPaperStyle = PaperStyle.PARCHMENT;
 				MeltTapeClientMod.applyAndSaveTheme(UiTheme.DARK_SLATE);
 				ClientCaptureController.instance().reloadFromConfig();
-
-				mc.setScreenAndShow(new MeltTapeScreen());
 			});
+
+			if (MeltTapeJfrBenchmark.isEnabled()) {
+				MeltTapeJfrBenchmark.run(context);
+				return;
+			}
+
+			context.runOnClient(mc -> mc.setScreenAndShow(new MeltTapeScreen()));
 
 			context.waitForScreen(MeltTapeScreen.class);
 			context.waitTicks(4);
