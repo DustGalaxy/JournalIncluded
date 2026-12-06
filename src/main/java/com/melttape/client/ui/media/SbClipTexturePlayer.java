@@ -3,6 +3,7 @@ package com.melttape.client.ui.media;
 import com.melttape.MeltTapeClientMod;
 import com.melttape.client.compat.McCompat;
 import com.melttape.client.compat.McCompat.TexId;
+import com.melttape.core.media.ImageScaler;
 import com.melttape.core.media.SbClipCodec;
 import com.melttape.core.media.VideoFrame;
 import com.melttape.core.scrapbook.CanvasWidget;
@@ -13,6 +14,8 @@ import com.melttape.core.storage.EntryKind;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferByte;
+import java.awt.image.DataBufferInt;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -68,6 +71,8 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 	private static final int MAX_MEDIA_SLOTS = 16;
 	private static final int MAX_THUMB_CACHE = 24;
 	private static final int MAX_CUSTOM_ASSET_CACHE = 96;
+	private static final int MAX_PLAYBACK_WIDTH = 960;
+	private static final int MAX_PLAYBACK_HEIGHT = 540;
 
 	private final Map<String, MediaSlot> slots = new LinkedHashMap<>(24, 0.75f, true);
 	private final Map<String, MediaSlot> thumbSlots = new LinkedHashMap<>();
@@ -443,7 +448,7 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		ensureExecutor().execute(() -> {
 			try {
 				byte[] bytes = loader.load();
-				DecodedFrame decoded = decodeImageBytes(0, bytes);
+				DecodedFrame decoded = decodeImageBytes(0, bytes, false);
 				slot.pendingFrame.set(decoded);
 			} catch (IOException | RuntimeException ex) {
 				LOGGER.warn("Failed to decode image {}", label, ex);
@@ -470,15 +475,17 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 
 	private void scheduleClipDecode(MediaSlot slot) {
 		ensureExecutor().execute(() -> {
+			int lastDecodedIdx = -1;
 			try {
 				while (true) {
 					int targetIdx = slot.requestedFrameIndex;
 					SbClipCodec.SbClipReader reader = slot.clipReader;
-					if (reader == null || targetIdx < 0 || targetIdx == slot.currentFrameIndex) {
+					if (reader == null || targetIdx < 0 || targetIdx == lastDecodedIdx) {
 						break;
 					}
 					VideoFrame frame = reader.readFrame(targetIdx);
-					DecodedFrame decoded = decodeImageBytes(targetIdx, frame.jpegBytes());
+					DecodedFrame decoded = decodeImageBytes(targetIdx, frame.jpegBytes(), true);
+					lastDecodedIdx = targetIdx;
 					slot.pendingFrame.set(decoded);
 					if (slot.requestedFrameIndex == targetIdx) {
 						break;
@@ -489,19 +496,67 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 				slot.playing = false;
 			} finally {
 				slot.decodeInFlight.set(false);
+				int pendingIdx = slot.requestedFrameIndex;
+				if (pendingIdx >= 0 && pendingIdx != lastDecodedIdx && slot.clipReader != null
+						&& slot.decodeInFlight.compareAndSet(false, true)) {
+					scheduleClipDecode(slot);
+				}
 			}
 		});
 	}
 
-	private static DecodedFrame decodeImageBytes(int frameIndex, byte[] encodedBytes) throws IOException {
+	private static DecodedFrame decodeImageBytes(
+			int frameIndex,
+			byte[] encodedBytes,
+			boolean downscaleForPlayback) throws IOException {
 		BufferedImage buffered = ImageIO.read(new ByteArrayInputStream(encodedBytes));
 		if (buffered == null) {
 			throw new IOException("Unsupported image bytes");
 		}
 		int w = buffered.getWidth();
 		int h = buffered.getHeight();
-		int[] argb = buffered.getRGB(0, 0, w, h, null, 0, w);
+		int[] argb = extractArgbPixels(buffered, w, h);
+		if (downscaleForPlayback && (w > MAX_PLAYBACK_WIDTH || h > MAX_PLAYBACK_HEIGHT)) {
+			ImageScaler.ScaledImage scaled = ImageScaler.scaleToFitInPlace(
+					argb, w, h, MAX_PLAYBACK_WIDTH, MAX_PLAYBACK_HEIGHT, false);
+			return new DecodedFrame(frameIndex, scaled.width(), scaled.height(), scaled.argbPixels());
+		}
 		return new DecodedFrame(frameIndex, w, h, argb);
+	}
+
+	private static int[] extractArgbPixels(BufferedImage buffered, int w, int h) {
+		int pixelCount = w * h;
+		int type = buffered.getType();
+		if (type == BufferedImage.TYPE_3BYTE_BGR
+				&& buffered.getRaster().getDataBuffer() instanceof DataBufferByte byteBuf) {
+			byte[] src = byteBuf.getData();
+			if (src.length >= pixelCount * 3) {
+				int[] argb = new int[pixelCount];
+				for (int i = 0, j = 0; i < pixelCount; i++, j += 3) {
+					int b = src[j] & 0xFF;
+					int g = src[j + 1] & 0xFF;
+					int r = src[j + 2] & 0xFF;
+					argb[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
+				}
+				return argb;
+			}
+		}
+		if ((type == BufferedImage.TYPE_INT_ARGB || type == BufferedImage.TYPE_INT_RGB)
+				&& buffered.getRaster().getDataBuffer() instanceof DataBufferInt intBuf) {
+			int[] src = intBuf.getData();
+			if (src.length >= pixelCount) {
+				int[] argb = new int[pixelCount];
+				if (type == BufferedImage.TYPE_INT_RGB) {
+					for (int i = 0; i < pixelCount; i++) {
+						argb[i] = 0xFF000000 | src[i];
+					}
+				} else {
+					System.arraycopy(src, 0, argb, 0, pixelCount);
+				}
+				return argb;
+			}
+		}
+		return buffered.getRGB(0, 0, w, h, null, 0, w);
 	}
 
 	private void flushPendingUpload(MediaSlot slot) {

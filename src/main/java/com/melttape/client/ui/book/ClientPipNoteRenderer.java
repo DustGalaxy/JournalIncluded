@@ -157,13 +157,16 @@ public final class ClientPipNoteRenderer {
 		int counterCenterX = box.x() + box.width() / 2;
 		graphics.text(font, pageCounter, counterCenterX - font.width(pageCounter) / 2, footerY + 3, muted, false);
 
-		// Page body (clipped)
+		// Page body (clipped when unrotated; MC scissor is axis-aligned and clips rotated text)
+		boolean useScissor = Math.abs(widget.rotationDeg) <= 0.1f;
 		int bodyTop = box.y() + headerH + 3;
 		int bodyBottom = footerY - 2;
 		int bodyLeft = box.x() + 7;
 		int bodyW = Math.max(16, box.width() - 12);
 		if (bodyBottom > bodyTop + 6) {
-			graphics.enableScissor(box.x() + 4, bodyTop, box.right() - 2, bodyBottom);
+			if (useScissor) {
+				graphics.enableScissor(box.x() + 4, bodyTop, box.right() - 2, bodyBottom);
+			}
 			int y = bodyTop;
 			if (!data.author().isEmpty() && data.currentPage() == 0) {
 				String byline = SlateTheme.ellipsize(font, "by " + data.author(), bodyW);
@@ -185,7 +188,9 @@ public final class ClientPipNoteRenderer {
 					y += 10;
 				}
 			}
-			graphics.disableScissor();
+			if (useScissor) {
+				graphics.disableScissor();
+			}
 		}
 
 		this.regionsByWidget.put(widget.id, new HitRegions(
@@ -234,13 +239,22 @@ public final class ClientPipNoteRenderer {
 		int lineStep = Math.max(9, Math.min(12, textAreaH / 4));
 		int startY = textAreaTop + Math.max(0, (textAreaH - lineStep * 4) / 2);
 
-		graphics.enableScissor(box.x() + 2, textAreaTop, box.right() - 2, box.bottom() - 2);
+		boolean useScissor = Math.abs(widget.rotationDeg) <= 0.1f;
+		if (useScissor) {
+			graphics.enableScissor(box.x() + 2, textAreaTop, box.right() - 2, box.bottom() - 2);
+		}
 		for (int i = 0; i < 4; i++) {
+			int ly = startY + i * lineStep;
+			if (ly + 8 > box.bottom() - 2) {
+				break;
+			}
 			String line = SlateTheme.ellipsize(font, lines.get(i), Math.max(14, box.width() - 10));
 			int tx = box.x() + (box.width() - font.width(line)) / 2;
-			graphics.text(font, line, tx, startY + i * lineStep, pal.textColor(), false);
+			graphics.text(font, line, tx, ly, pal.textColor(), false);
 		}
-		graphics.disableScissor();
+		if (useScissor) {
+			graphics.disableScissor();
+		}
 
 		this.regionsByWidget.put(widget.id, new HitRegions(
 				pageIndex, widget.id, collapseBtn,
