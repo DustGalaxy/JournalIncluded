@@ -796,7 +796,8 @@ public final class MeltTapeScreen extends Screen {
 		if (this.confirmDialog.isOpen()) {
 			return true;
 		}
-		if (!this.controller.isSettingsOpen() && !this.bookShelved && this.bookPanel.mouseScrolled(mouseX, mouseY, verticalAmount)) {
+		if (!this.controller.isSettingsOpen() && !this.bookShelved
+				&& this.bookPanel.mouseScrolled(mouseX, mouseY, verticalAmount, this.controller)) {
 			return true;
 		}
 		if (this.timelinePanel.mouseScrolled(mouseX, mouseY, verticalAmount, this.controller)) {

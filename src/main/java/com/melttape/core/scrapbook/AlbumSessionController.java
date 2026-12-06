@@ -763,6 +763,17 @@ public final class AlbumSessionController {
 		commitBookMutation();
 	}
 
+	public void updateWidgetZoom(int pageIndex, String widgetId, MediaZoomCrop crop) {
+		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
+		if (found.isEmpty() || crop == null) {
+			return;
+		}
+		CanvasWidget copy = found.get().copy();
+		crop.writeToProperties(copy.properties);
+		this.activeBook.updateWidget(pageIndex, copy);
+		saveActiveBook();
+	}
+
 	public boolean transferWidgetToPage(int fromPage, int toPage, String widgetId, double nx, double ny) {
 		if (fromPage == toPage || toPage < 0 || toPage >= this.activeBook.pageCount()) {
 			return false;
@@ -1507,7 +1518,7 @@ public final class AlbumSessionController {
 		return Optional.empty();
 	}
 
-	private Optional<CanvasWidget> findWidget(int pageIndex, String widgetId) {
+	public Optional<CanvasWidget> findWidget(int pageIndex, String widgetId) {
 		if (pageIndex < 0 || pageIndex >= this.activeBook.pageCount()) {
 			return Optional.empty();
 		}

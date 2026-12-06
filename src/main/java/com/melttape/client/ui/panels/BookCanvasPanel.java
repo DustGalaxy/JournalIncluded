@@ -38,6 +38,7 @@ import com.melttape.core.scrapbook.CanvasBook;
 import com.melttape.core.scrapbook.CanvasWidget;
 import com.melttape.core.scrapbook.CardFlipAnimator;
 import com.melttape.core.scrapbook.DrawStroke;
+import com.melttape.core.scrapbook.MediaZoomCrop;
 import com.melttape.core.scrapbook.PaperStyle;
 import com.melttape.core.scrapbook.PipNoteData;
 import com.melttape.core.scrapbook.ScrapbookPage;
@@ -143,6 +144,9 @@ public final class BookCanvasPanel {
 	private record CardBackNoteHit(Rect localRect, Rect widgetBox, float rotationDeg, int pageIndex, CanvasWidget widget, String currentNote) {
 	}
 
+	private record MediaZoomHit(Rect imgRect, Rect widgetBox, Rect resetBadgeRect, float rotationDeg, int pageIndex, String widgetId) {
+	}
+
 	private final ClientStickerPackCatalog stickerCatalog = new ClientStickerPackCatalog();
 	private final ItemBadgeStylePicker badgeStylePicker = new ItemBadgeStylePicker();
 	private final InkColorPicker inkColorPicker = new InkColorPicker();
@@ -184,6 +188,16 @@ public final class BookCanvasPanel {
 	private final List<PackTabHit> stickerPackTabHits = new ArrayList<>();
 	private final List<CardFlipHit> cardFlipHits = new ArrayList<>();
 	private final List<CardBackNoteHit> cardBackNoteHits = new ArrayList<>();
+	private final List<MediaZoomHit> mediaZoomHits = new ArrayList<>();
+
+	private boolean panningMedia = false;
+	private int panPageIndex = -1;
+	private String panWidgetId = "";
+	private Rect panImgRect = new Rect(0, 0, 0, 0);
+	private Rect panWidgetBox = new Rect(0, 0, 0, 0);
+	private float panRotationDeg = 0f;
+	private double panLastLocalX = 0.0;
+	private double panLastLocalY = 0.0;
 
 	private boolean stickerPickerOpen = false;
 	private Rect stickerPickerRect = new Rect(0, 0, 0, 0);
@@ -395,6 +409,7 @@ public final class BookCanvasPanel {
 		this.captionHits.clear();
 		this.cardFlipHits.clear();
 		this.cardBackNoteHits.clear();
+		this.mediaZoomHits.clear();
 		this.pipNoteRenderer.clearHitRegions();
 		long nowNanos = System.nanoTime();
 		if (this.lastFlipNanos != 0L) {
@@ -1137,16 +1152,35 @@ public final class BookCanvasPanel {
 				: (widgetEntry != null ? widgetEntry.id : "");
 		TexId texId = player.textureIdFor(controller.library(), contextKey, widgetEntry, widget);
 		graphics.fill(imgX, imgY, imgX + imgW, imgY + imgH, 0xFF0B111E);
+		MediaZoomCrop crop = MediaZoomCrop.fromProperties(widget.properties);
 		if (texId != null) {
 			int srcW = player.mediaWidth(mediaKey) > 0 ? player.mediaWidth(mediaKey)
 					: (widgetEntry != null && widgetEntry.width > 0 ? widgetEntry.width : 16);
 			int srcH = player.mediaHeight(mediaKey) > 0 ? player.mediaHeight(mediaKey)
 					: (widgetEntry != null && widgetEntry.height > 0 ? widgetEntry.height : 9);
 			Rect fit = fitAspect(imgX, imgY, imgW, imgH, srcW, srcH);
-			graphics.blit(texId, fit.x(), fit.y(), fit.width(), fit.height());
+			if (crop.isZoomed()) {
+				MediaZoomCrop.UvRegion uv = crop.computeUvRegion();
+				graphics.blitRegion(texId, fit.x(), fit.y(), fit.width(), fit.height(),
+						uv.u(), uv.v(), uv.regionW(), uv.regionH(), uv.texW(), uv.texH());
+			} else {
+				graphics.blit(texId, fit.x(), fit.y(), fit.width(), fit.height());
+			}
 		} else {
 			SlateTheme.drawCenteredText(graphics, font, "No Media", imgX + imgW / 2, imgY + imgH / 2 - 4, SlateTheme.TEXT_MUTED);
 		}
+		Rect resetBadgeRect = new Rect(0, 0, 0, 0);
+		if (crop.isZoomed() && imgW >= 32 && imgH >= 20) {
+			String zoomLabel = String.format(java.util.Locale.ROOT, "%.1f×", crop.zoom());
+			int badgeW = font.width(zoomLabel) + 6;
+			resetBadgeRect = new Rect(imgX + 3, imgY + 3, badgeW, 11);
+			graphics.fill(resetBadgeRect.x(), resetBadgeRect.y(), resetBadgeRect.right(), resetBadgeRect.bottom(), 0xBB0F172A);
+			graphics.outline(resetBadgeRect.x(), resetBadgeRect.y(), resetBadgeRect.width(), resetBadgeRect.height(),
+					paper.isLight() ? 0xFF0284C7 : SlateTheme.ACCENT_CYAN);
+			graphics.text(font, zoomLabel, resetBadgeRect.x() + 3, resetBadgeRect.y() + 2, 0xFFF8FAFC, false);
+		}
+		this.mediaZoomHits.add(new MediaZoomHit(
+				new Rect(imgX, imgY, imgW, imgH), box, resetBadgeRect, widget.rotationDeg, pageIndex, widget.id));
 
 		boolean hasEmbeddedImage = !widget.properties.getOrDefault("embeddedHash", "").isBlank();
 		boolean isClip = !hasEmbeddedImage && ("clip".equals(widget.typeId)
@@ -1721,7 +1755,11 @@ public final class BookCanvasPanel {
 		}
 	}
 
-	public boolean mouseScrolled(double mouseX, double mouseY, double verticalAmount) {
+	public boolean mouseScrolled(
+			double mouseX,
+			double mouseY,
+			double verticalAmount,
+			AlbumSessionController controller) {
 		if (this.frameStylePicker.isOpen()) {
 			return this.frameStylePicker.mouseScrolled(mouseX, mouseY, verticalAmount);
 		}
@@ -1738,14 +1776,31 @@ public final class BookCanvasPanel {
 		if (this.styleBookmarkDrawer.isOpen() && this.styleBookmarkDrawer.drawerRect().contains((int) mouseX, (int) mouseY)) {
 			return true;
 		}
-		if (!this.stickerPickerOpen || !this.stickerPickerRect.contains((int) mouseX, (int) mouseY)) {
-			return false;
+		if (this.stickerPickerOpen && this.stickerPickerRect.contains((int) mouseX, (int) mouseY)) {
+			if (this.stickerPickerMaxScroll > 0 && verticalAmount != 0.0) {
+				int delta = verticalAmount < 0 ? 1 : -1;
+				this.stickerPickerScrollRow = Math.max(0, Math.min(this.stickerPickerMaxScroll, this.stickerPickerScrollRow + delta));
+			}
+			return true;
 		}
-		if (this.stickerPickerMaxScroll > 0 && verticalAmount != 0.0) {
-			int delta = verticalAmount < 0 ? 1 : -1;
-			this.stickerPickerScrollRow = Math.max(0, Math.min(this.stickerPickerMaxScroll, this.stickerPickerScrollRow + delta));
+		if (controller != null && verticalAmount != 0.0) {
+			for (int i = this.mediaZoomHits.size() - 1; i >= 0; i--) {
+				MediaZoomHit hit = this.mediaZoomHits.get(i);
+				double[] local = WidgetHandleRenderer.screenToLocal(hit.widgetBox(), hit.rotationDeg(), mouseX, mouseY);
+				if (hit.imgRect().contains(local[0], local[1])) {
+					Optional<CanvasWidget> found = controller.findWidget(hit.pageIndex(), hit.widgetId());
+					if (found.isPresent()) {
+						double ax = (local[0] - hit.imgRect().x()) / Math.max(1.0, hit.imgRect().width());
+						double ay = (local[1] - hit.imgRect().y()) / Math.max(1.0, hit.imgRect().height());
+						double factor = verticalAmount > 0 ? 1.20 : (1.0 / 1.20);
+						MediaZoomCrop next = MediaZoomCrop.fromProperties(found.get().properties).zoomBy(factor, ax, ay);
+						controller.updateWidgetZoom(hit.pageIndex(), hit.widgetId(), next);
+						return true;
+					}
+				}
+			}
 		}
-		return true;
+		return false;
 	}
 
 	public boolean mouseClicked(
@@ -2336,6 +2391,36 @@ public final class BookCanvasPanel {
 			}
 		}
 
+		// In-card media zoom badge reset (LMB) & pan-while-zoomed (MMB always, or LMB in view mode)
+		if (button == InputConstants.MOUSE_BUTTON_LEFT || button == InputConstants.MOUSE_BUTTON_MIDDLE) {
+			for (int i = this.mediaZoomHits.size() - 1; i >= 0; i--) {
+				MediaZoomHit hit = this.mediaZoomHits.get(i);
+				double[] local = WidgetHandleRenderer.screenToLocal(hit.widgetBox(), hit.rotationDeg(), mouseX, mouseY);
+				if (button == InputConstants.MOUSE_BUTTON_LEFT
+						&& hit.resetBadgeRect().width() > 0
+						&& hit.resetBadgeRect().contains(local[0], local[1])) {
+					controller.updateWidgetZoom(hit.pageIndex(), hit.widgetId(), MediaZoomCrop.IDENTITY);
+					JournalSounds.playClick();
+					return true;
+				}
+				if (hit.imgRect().contains(local[0], local[1])) {
+					Optional<CanvasWidget> found = controller.findWidget(hit.pageIndex(), hit.widgetId());
+					if (found.isPresent() && MediaZoomCrop.fromProperties(found.get().properties).isZoomed()
+							&& (button == InputConstants.MOUSE_BUTTON_MIDDLE || !this.editMode)) {
+						this.panningMedia = true;
+						this.panPageIndex = hit.pageIndex();
+						this.panWidgetId = hit.widgetId();
+						this.panImgRect = hit.imgRect();
+						this.panWidgetBox = hit.widgetBox();
+						this.panRotationDeg = hit.rotationDeg();
+						this.panLastLocalX = local[0];
+						this.panLastLocalY = local[1];
+						return true;
+					}
+				}
+			}
+		}
+
 		// Hit test widgets top-to-bottom using rotation-aware hit testing
 		for (int i = page.widgets.size() - 1; i >= 0; i--) {
 			CanvasWidget widget = page.widgets.get(i);
@@ -2420,6 +2505,18 @@ public final class BookCanvasPanel {
 	}
 
 	public boolean mouseDragged(double mouseX, double mouseY, DraftCLayout layout, AlbumSessionController controller) {
+		if (this.panningMedia) {
+			double[] local = WidgetHandleRenderer.screenToLocal(this.panWidgetBox, this.panRotationDeg, mouseX, mouseY);
+			double dx = (local[0] - this.panLastLocalX) / Math.max(1.0, this.panImgRect.width());
+			double dy = (local[1] - this.panLastLocalY) / Math.max(1.0, this.panImgRect.height());
+			this.panLastLocalX = local[0];
+			this.panLastLocalY = local[1];
+			controller.findWidget(this.panPageIndex, this.panWidgetId).ifPresent(w -> {
+				MediaZoomCrop next = MediaZoomCrop.fromProperties(w.properties).panBy(dx, dy);
+				controller.updateWidgetZoom(this.panPageIndex, this.panWidgetId, next);
+			});
+			return true;
+		}
 		if (this.inkColorPicker.mouseDragged(mouseX, mouseY)) {
 			return true;
 		}
@@ -2544,6 +2641,10 @@ public final class BookCanvasPanel {
 	}
 
 	public boolean mouseReleased(AlbumSessionController controller) {
+		if (this.panningMedia) {
+			this.panningMedia = false;
+			return true;
+		}
 		if (this.inkColorPicker.mouseReleased()) {
 			return true;
 		}
@@ -2624,6 +2725,12 @@ public final class BookCanvasPanel {
 						this.cardFlipAnimator.toggle(widget.id);
 						JournalSounds.playPageTurn();
 					}));
+			if (MediaZoomCrop.fromProperties(widget.properties).isZoomed()) {
+				items.add(MenuItem.item(Component.translatable("melt_tape.menu.reset_zoom"), () -> {
+					controller.updateWidgetZoom(pageIndex, widget.id, MediaZoomCrop.IDENTITY);
+					JournalSounds.playClick();
+				}));
+			}
 			items.add(MenuItem.item(Component.translatable("melt_tape.menu.frame_style"), () ->
 					this.frameStylePicker.open(pageIndex, widget.id, widget.frameId, controller.library().rootDir())));
 			items.add(MenuItem.colored(Component.translatable("melt_tape.menu.export_card_png"),

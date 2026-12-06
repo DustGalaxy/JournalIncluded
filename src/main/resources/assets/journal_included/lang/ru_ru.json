@@ -309,5 +309,6 @@
   "melt_tape.settings.addons.disabled": "ВЫКЛ",
   "melt_tape.settings.addons.components": "компонентов: %s",
   "melt_tape.settings.preroll_off": "ВЫКЛ",
-  "melt_tape.toast.clip_zero_duration": "Прерол и построл оба 0с — включите прерол или увеличьте построл в настройках"
+  "melt_tape.toast.clip_zero_duration": "Прерол и построл оба 0с — включите прерол или увеличьте построл в настройках",
+  "melt_tape.menu.reset_zoom": "Сбросить приближение"
 }

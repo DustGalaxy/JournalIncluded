@@ -626,6 +626,29 @@ public final class McCompat {
 			//? }
 		}
 
+		public void blitRegion(
+				TexId tex,
+				int x,
+				int y,
+				int dstW,
+				int dstH,
+				float u,
+				float v,
+				int regionW,
+				int regionH,
+				int texW,
+				int texH) {
+			if (tex == null || dstW <= 0 || dstH <= 0 || texW <= 0 || texH <= 0) {
+				return;
+			}
+			//? if >=1.21.11 {
+			this.raw.blit(RenderPipelines.GUI_TEXTURED, tex.raw(), x, y, u, v, dstW, dstH, regionW, regionH, texW, texH);
+			//? } else {
+			/*RenderSystem.enableBlend();
+			this.raw.blit(tex.raw(), x, y, dstW, dstH, u, v, regionW, regionH, texW, texH);*/
+			//? }
+		}
+
 		public void blitTinted(TexId tex, int x, int y, int w, int h, int argb) {
 			if (tex == null) {
 				return;
