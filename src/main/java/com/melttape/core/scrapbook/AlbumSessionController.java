@@ -39,6 +39,16 @@ public final class AlbumSessionController {
 
 	public static final double MIN_WIDGET_WIDTH = 0.08;
 	public static final double MIN_WIDGET_HEIGHT = 0.06;
+	public static final double MIN_STICKER_WIDTH = 0.025;
+	public static final double MIN_STICKER_HEIGHT = 0.025;
+
+	public static double minWidgetWidth(String typeId) {
+		return "sticker".equals(typeId) ? MIN_STICKER_WIDTH : MIN_WIDGET_WIDTH;
+	}
+
+	public static double minWidgetHeight(String typeId) {
+		return "sticker".equals(typeId) ? MIN_STICKER_HEIGHT : MIN_WIDGET_HEIGHT;
+	}
 
 	public static final String ITEM_MODE_BADGE = "badge";
 	public static final String ITEM_MODE_ICON_ONLY = "icon_only";
@@ -643,18 +653,34 @@ public final class AlbumSessionController {
 			double dyNorm,
 			boolean dragLeft,
 			boolean dragTop) {
+		return calculateCornerResize(
+				origX, origY, origW, origH, dxNorm, dyNorm, dragLeft, dragTop,
+				MIN_WIDGET_WIDTH, MIN_WIDGET_HEIGHT);
+	}
+
+	public static NormalizedBounds calculateCornerResize(
+			double origX,
+			double origY,
+			double origW,
+			double origH,
+			double dxNorm,
+			double dyNorm,
+			boolean dragLeft,
+			boolean dragTop,
+			double minW,
+			double minH) {
 		double newX;
 		double newW;
 		if (dragLeft) {
 			double right = origX + origW;
-			newX = Math.max(-0.95, Math.min(right - MIN_WIDGET_WIDTH, origX + dxNorm));
-			newW = Math.max(MIN_WIDGET_WIDTH, Math.min(CanvasWidget.MAX_SIZE, right - newX));
+			newX = Math.max(-0.95, Math.min(right - minW, origX + dxNorm));
+			newW = Math.max(minW, Math.min(CanvasWidget.MAX_SIZE, right - newX));
 			if (right - newX > CanvasWidget.MAX_SIZE) {
 				newX = right - CanvasWidget.MAX_SIZE;
 			}
 		} else {
 			newX = origX;
-			newW = Math.max(MIN_WIDGET_WIDTH, Math.min(CanvasWidget.MAX_SIZE, origW + dxNorm));
+			newW = Math.max(minW, Math.min(CanvasWidget.MAX_SIZE, origW + dxNorm));
 		}
 		newX = clampWidgetX(newX, newW);
 
@@ -662,14 +688,14 @@ public final class AlbumSessionController {
 		double newH;
 		if (dragTop) {
 			double bottom = origY + origH;
-			newY = Math.max(-0.95, Math.min(bottom - MIN_WIDGET_HEIGHT, origY + dyNorm));
-			newH = Math.max(MIN_WIDGET_HEIGHT, Math.min(CanvasWidget.MAX_SIZE, bottom - newY));
+			newY = Math.max(-0.95, Math.min(bottom - minH, origY + dyNorm));
+			newH = Math.max(minH, Math.min(CanvasWidget.MAX_SIZE, bottom - newY));
 			if (bottom - newY > CanvasWidget.MAX_SIZE) {
 				newY = bottom - CanvasWidget.MAX_SIZE;
 			}
 		} else {
 			newY = origY;
-			newH = Math.max(MIN_WIDGET_HEIGHT, Math.min(CanvasWidget.MAX_SIZE, origH + dyNorm));
+			newH = Math.max(minH, Math.min(CanvasWidget.MAX_SIZE, origH + dyNorm));
 		}
 		newY = clampWidgetY(newY, newH);
 		return new NormalizedBounds(newX, newY, newW, newH);
@@ -681,8 +707,8 @@ public final class AlbumSessionController {
 			return;
 		}
 		CanvasWidget copy = found.get().copy();
-		copy.width = Math.max(MIN_WIDGET_WIDTH, Math.min(CanvasWidget.MAX_SIZE, nw));
-		copy.height = Math.max(MIN_WIDGET_HEIGHT, Math.min(CanvasWidget.MAX_SIZE, nh));
+		copy.width = Math.max(minWidgetWidth(copy.typeId), Math.min(CanvasWidget.MAX_SIZE, nw));
+		copy.height = Math.max(minWidgetHeight(copy.typeId), Math.min(CanvasWidget.MAX_SIZE, nh));
 		copy.x = clampWidgetX(copy.x, copy.width);
 		copy.y = clampWidgetY(copy.y, copy.height);
 		this.activeBook.updateWidget(pageIndex, copy);
@@ -701,8 +727,8 @@ public final class AlbumSessionController {
 			return;
 		}
 		CanvasWidget copy = found.get().copy();
-		double clampedW = Math.max(MIN_WIDGET_WIDTH, Math.min(CanvasWidget.MAX_SIZE, nw));
-		double clampedH = Math.max(MIN_WIDGET_HEIGHT, Math.min(CanvasWidget.MAX_SIZE, nh));
+		double clampedW = Math.max(minWidgetWidth(copy.typeId), Math.min(CanvasWidget.MAX_SIZE, nw));
+		double clampedH = Math.max(minWidgetHeight(copy.typeId), Math.min(CanvasWidget.MAX_SIZE, nh));
 		copy.width = clampedW;
 		copy.height = clampedH;
 		copy.x = clampWidgetX(nx, clampedW);

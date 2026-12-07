@@ -68,3 +68,32 @@ tasks.named<Jar>("jar") {
         rename { "${it}_$archivesBaseName" }
     }
 }
+
+val exportModJar = tasks.register("exportModJar") {
+    onlyIf { System.getenv("CI") == null && rootProject.projectDir.parentFile?.name == "mine-mods" }
+    mustRunAfter("remapJar")
+    doLast {
+        val jarFile = tasks.named<org.gradle.api.tasks.bundling.AbstractArchiveTask>("remapJar").get().archiveFile.get().asFile
+        if (!jarFile.exists()) {
+            return@doLast
+        }
+        val distDir = rootProject.projectDir.parentFile.resolve("dist").resolve(mcVersion)
+        distDir.mkdirs()
+        distDir.listFiles { f -> f.isFile && f.name.startsWith("$archivesBaseName-") && f.name.endsWith(".jar") }
+            ?.forEach { old -> if (old.name != jarFile.name) old.delete() }
+        try {
+            jarFile.copyTo(distDir.resolve(jarFile.name), overwrite = true)
+            logger.lifecycle("Exported ${jarFile.name} -> ${distDir.absolutePath}")
+        } catch (ex: java.io.IOException) {
+            logger.warn("Could not export ${jarFile.name} to ${distDir.absolutePath}: ${ex.message}")
+        }
+    }
+}
+
+tasks.named("build") {
+    finalizedBy(exportModJar)
+}
+
+tasks.named("test") {
+    finalizedBy(exportModJar)
+}

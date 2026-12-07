@@ -2632,9 +2632,14 @@ public final class BookCanvasPanel {
 			double dyNorm,
 			boolean dragLeft,
 			boolean dragTop) {
+		String typeId = controller.findWidget(this.activeDragPage, this.activeDragWidgetId)
+				.map(w -> w.typeId)
+				.orElse("");
+		double minW = AlbumSessionController.minWidgetWidth(typeId);
+		double minH = AlbumSessionController.minWidgetHeight(typeId);
 		NormalizedBounds bounds = AlbumSessionController.calculateCornerResize(
 				this.origWidgetX, this.origWidgetY, this.origWidgetW, this.origWidgetH,
-				dxNorm, dyNorm, dragLeft, dragTop);
+				dxNorm, dyNorm, dragLeft, dragTop, minW, minH);
 		controller.resizeWidgetBounds(
 				this.activeDragPage, this.activeDragWidgetId,
 				bounds.x(), bounds.y(), bounds.width(), bounds.height());
@@ -3645,8 +3650,9 @@ public final class BookCanvasPanel {
 		int x = BookLayoutCalculator.pageToScreenX(pageRect, widget.x);
 		int y = BookLayoutCalculator.pageToScreenY(pageRect, widget.y);
 		boolean iconOnly = "item_chip".equals(widget.typeId) && ClientItemBadgeRenderer.isIconOnly(widget);
-		int minW = iconOnly ? 20 : 16;
-		int minH = iconOnly ? 20 : ("item_chip".equals(widget.typeId) ? 22 : 14);
+		boolean isSticker = "sticker".equals(widget.typeId);
+		int minW = isSticker ? 8 : (iconOnly ? 20 : 16);
+		int minH = isSticker ? 8 : (iconOnly ? 20 : ("item_chip".equals(widget.typeId) ? 22 : 14));
 		int w = Math.max(minW, (int) Math.round(widget.width * pageRect.width()));
 		int h = Math.max(minH, (int) Math.round(widget.height * pageRect.height()));
 		return new Rect(x, y, w, h);
