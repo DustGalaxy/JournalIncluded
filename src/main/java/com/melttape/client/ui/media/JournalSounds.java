@@ -36,6 +36,22 @@ public final class JournalSounds {
 		playUi(SoundEvents.BOOK_PAGE_TURN, 1.25f, 0.55f);
 	}
 
+	public static void playStamp() {
+		playUi(SoundEvents.BOOK_PUT, 1.32f, 0.60f);
+	}
+
+	public static void playTape() {
+		playUi(SoundEvents.BOOK_PAGE_TURN, 1.38f, 0.50f);
+	}
+
+	public static void playDelete() {
+		playUi(SoundEvents.UI_BUTTON_CLICK.value(), 0.72f, 0.42f);
+	}
+
+	public static void playDuplicate() {
+		playUi(SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 1.22f, 0.52f);
+	}
+
 	private static void playUi(SoundEvent event, float pitch, float volume) {
 		if (event == null) {
 			return;

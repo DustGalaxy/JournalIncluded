@@ -3,6 +3,7 @@ package com.melttape;
 import com.melttape.api.MeltTapeAddon;
 import com.melttape.api.MeltTapeAddonRegistry;
 import com.melttape.client.capture.ClientCaptureController;
+import com.melttape.client.capture.GhostOverlayHud;
 import com.melttape.client.capture.SpyglassViewfinderHud;
 import com.melttape.client.capture.VanillaNoteBridge;
 import com.melttape.client.compat.McCompat;
@@ -17,6 +18,7 @@ import java.util.List;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -116,6 +118,19 @@ public final class MeltTapeClientMod implements ClientModInitializer {
 				capture.shutdown();
 			}
 		});
+
+		ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> {
+			ClientCaptureController capture = ClientCaptureController.instance();
+			if (capture != null && message != null) {
+				capture.chatQuoteBuffer().recordMessage(System.currentTimeMillis(), message.getString(), "");
+			}
+		});
+		ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+			ClientCaptureController capture = ClientCaptureController.instance();
+			if (!overlay && capture != null && message != null) {
+				capture.chatQuoteBuffer().recordMessage(System.currentTimeMillis(), message.getString(), "");
+			}
+		});
 	}
 
 	private static void registerHudOverlay() {
@@ -125,6 +140,7 @@ public final class MeltTapeClientMod implements ClientModInitializer {
 				capture.renderShutterFlash(graphics);
 			}
 			SpyglassViewfinderHud.render(graphics, takePhotoKey, saveClipKey);
+			GhostOverlayHud.render(graphics);
 			VanillaNoteBridge.renderSignDwellHud(graphics, captureSignKey);
 		});
 	}

@@ -1,0 +1,19 @@
+{
+  "name": "Stamps & Seals",
+  "author": "Melt Tape",
+  "labels": {
+    "wax_rose_crimson": "Crimson Rose Seal",
+    "wax_crown_gold": "Royal Crown Seal",
+    "wax_compass_navy": "Explorer Wax Seal",
+    "wax_creeper_emerald": "Creeper Wax Seal",
+    "wax_ender_amethyst": "Ender Wax Seal",
+    "wax_skull_obsidian": "Skull Wax Seal",
+    "postmark_waves": "Postmark",
+    "stamp_survived": "SURVIVED",
+    "stamp_secret": "SECRET",
+    "stamp_built": "BUILT",
+    "stamp_danger": "DANGER",
+    "stamp_explorer": "Guild Stamp",
+    "stamp_victory": "Victory Stamp"
+  }
+}

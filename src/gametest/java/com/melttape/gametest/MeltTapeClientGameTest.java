@@ -212,9 +212,7 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			context.waitTicks(2);
 			recordVideoBeat(context, "06_page_menu", 1);
 
-			int[] addStickerPt = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
-					.contextMenu().findItemCenter("Sticker").orElseThrow());
-			clickGui(input, guiScale, addStickerPt[0], addStickerPt[1]);
+			clickSubmenuItem(context, input, guiScale, "Add Element", "Sticker");
 			context.waitTicks(2);
 			recordVideoBeat(context, "07_sticker_stamps", 2);
 
@@ -293,9 +291,7 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
 			context.waitTicks(2);
 
-			int[] pasteHeldPt = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
-					.contextMenu().findItemCenter("Skybreaker").orElseThrow());
-			clickGui(input, guiScale, pasteHeldPt[0], pasteHeldPt[1]);
+			clickSubmenuItem(context, input, guiScale, "Add Element", "Skybreaker");
 			context.waitTicks(3);
 			recordVideoBeat(context, "15b_real_held_item", 2);
 
@@ -317,9 +313,7 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
 			context.waitTicks(2);
 
-			int[] styleMenuPt = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
-					.contextMenu().findItemCenter("Badge Style").orElseThrow());
-			clickGui(input, guiScale, styleMenuPt[0], styleMenuPt[1]);
+			clickSubmenuItem(context, input, guiScale, "Item & Badge", "Badge Style");
 			context.waitTicks(2);
 			recordVideoBeat(context, "15c_badge_style_picker", 2);
 
@@ -335,9 +329,7 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			input.setCursorPos(itemChipX * guiScale, itemChipY * guiScale);
 			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
 			context.waitTicks(2);
-			int[] styleMenuPt2 = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
-					.contextMenu().findItemCenter("Badge Style").orElseThrow());
-			clickGui(input, guiScale, styleMenuPt2[0], styleMenuPt2[1]);
+			clickSubmenuItem(context, input, guiScale, "Item & Badge", "Badge Style");
 			context.waitTicks(2);
 
 			Rect newStyleBtn = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
@@ -363,9 +355,7 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			input.setCursorPos(itemChipX * guiScale, itemChipY * guiScale);
 			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
 			context.waitTicks(2);
-			int[] iconOnlyPt = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
-					.contextMenu().findItemCenter("Icon Only").orElseThrow());
-			clickGui(input, guiScale, iconOnlyPt[0], iconOnlyPt[1]);
+			clickSubmenuItem(context, input, guiScale, "Item & Badge", "Icon Only");
 			context.waitTicks(2);
 
 			Rect exitEditBtn = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen()).editBtnRect());
@@ -392,9 +382,7 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
 			context.waitTicks(2);
 
-			int[] starterStickerMenu = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
-					.contextMenu().findItemCenter("Sticker").orElseThrow());
-			clickGui(input, guiScale, starterStickerMenu[0], starterStickerMenu[1]);
+			clickSubmenuItem(context, input, guiScale, "Add Element", "Sticker");
 			context.waitTicks(2);
 
 			Rect starterTab = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
@@ -687,9 +675,7 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 			input.setCursorPos(mediaClickX * guiScale, mediaClickY * guiScale);
 			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
 			context.waitTicks(2);
-			int[] frameMenuPt = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
-					.contextMenu().findItemCenter("Frame Style").orElseThrow());
-			clickGui(input, guiScale, frameMenuPt[0], frameMenuPt[1]);
+			clickSubmenuItem(context, input, guiScale, "Style & Decorate", "Frame Style");
 			context.waitTicks(3);
 			if (context.computeOnClient(mc -> !((MeltTapeScreen) mc.gui.screen()).bookPanel().isFrameStylePickerOpen())) {
 				throw new AssertionError("Expected FrameStylePicker to open from media widget menu");
@@ -703,19 +689,84 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 					gildedCard.y() + gildedCard.height() / 2);
 			context.waitTicks(2);
 
-			// Scene 5g: Pin the 3D Armor corner micro-badge to show the live rotating 3D figure popover
-			Rect armorBadge = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
-					.bookPanel().armorBadgeRenderer().badgeRect());
-			if (armorBadge.width() > 0) {
-				clickGui(input, guiScale, armorBadge.x() + armorBadge.width() / 2,
-						armorBadge.y() + armorBadge.height() / 2);
-				context.waitTicks(3);
-				context.takeScreenshot("17-melttape-3d-armor-badge");
-				recordVideoBeat(context, "17_3d_armor_badge", 2);
-				clickGui(input, guiScale, armorBadge.x() + armorBadge.width() / 2,
-						armorBadge.y() + armorBadge.height() / 2);
+			// Scene 5g: Compact Flyout Context Submenu ("Add Element" hovered)
+			int flyoutEmptyX = BookLayoutCalculator.pageToScreenX(layout.rightPage(), 0.12);
+			int flyoutEmptyY = BookLayoutCalculator.pageToScreenY(layout.rightPage(), 0.14);
+			input.setCursorPos(flyoutEmptyX * guiScale, flyoutEmptyY * guiScale);
+			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+			context.waitTicks(2);
+			int[] addElementPt = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.contextMenu().findItemCenter("Add Element").orElseThrow());
+			input.setCursorPos(addElementPt[0] * guiScale, addElementPt[1] * guiScale);
+			context.waitTicks(3);
+			context.takeScreenshot("17-melttape-flyout-submenu");
+			recordVideoBeat(context, "17_flyout_submenu", 3);
+
+			// Scene 5h: Ink Stamp & Washi Tape Corner
+			int[] stampMenuPt = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.contextMenu().findItemCenter("Stamp").orElseThrow());
+			clickGui(input, guiScale, stampMenuPt[0], stampMenuPt[1]);
+			context.waitTicks(2);
+			int[] postmarkPt = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.contextMenu().findItemCenter("Postmark").orElseThrow());
+			clickGui(input, guiScale, postmarkPt[0], postmarkPt[1]);
+			context.waitTicks(2);
+
+			input.setCursorPos(mediaClickX * guiScale, mediaClickY * guiScale);
+			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+			context.waitTicks(2);
+			clickSubmenuItem(context, input, guiScale, "Style & Decorate", "Tape Corner");
+			context.waitTicks(2);
+			int[] bothCornersPt = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.contextMenu().findItemCenter("Both Top Corners").orElseThrow());
+			clickGui(input, guiScale, bothCornersPt[0], bothCornersPt[1]);
+			context.waitTicks(2);
+			captureClean(context, input, guiScale, "18-melttape-stamps-and-washi");
+			recordVideoBeat(context, "18_stamps_washi", 3);
+
+			// Scene 5i: Fullscreen Lightbox + Smooth Zoom
+			input.setCursorPos(mediaClickX * guiScale, mediaClickY * guiScale);
+			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+			context.waitTicks(2);
+			int[] lightboxPt = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.contextMenu().findItemCenter("Fullscreen View").orElseThrow());
+			clickGui(input, guiScale, lightboxPt[0], lightboxPt[1]);
+			context.waitTicks(4);
+			if (context.computeOnClient(mc -> !((MeltTapeScreen) mc.gui.screen()).lightbox().isOpen())) {
+				throw new AssertionError("Expected MediaLightboxOverlay to open");
+			}
+			captureClean(context, input, guiScale, "19-melttape-lightbox");
+			Rect zoomInBtn = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+					.lightbox().zoomInBtnRect());
+			clickGui(input, guiScale, zoomInBtn.x() + zoomInBtn.width() / 2, zoomInBtn.y() + zoomInBtn.height() / 2);
+			context.waitTicks(2);
+			recordVideoBeat(context, "19_lightbox_zoom_1", 2);
+			clickGui(input, guiScale, zoomInBtn.x() + zoomInBtn.width() / 2, zoomInBtn.y() + zoomInBtn.height() / 2);
+			context.waitTicks(2);
+			recordVideoBeat(context, "19_lightbox_zoom_2", 2);
+			input.pressKey(InputConstants.KEY_ESCAPE);
+			context.waitTicks(2);
+
+			// Scene 5j: Story Playback (Right-edge Watch Tab)
+			boolean wasEditMode = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen()).bookPanel().isEditMode());
+			if (wasEditMode) {
+				Rect editToggle = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen()).bookPanel().editBtnRect());
+				clickGui(input, guiScale, editToggle.x() + editToggle.width() / 2, editToggle.y() + editToggle.height() / 2);
 				context.waitTicks(2);
 			}
+			Rect watchBtn = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen()).bookPanel().watchBtnRect());
+			if (watchBtn.width() <= 0) {
+				throw new AssertionError("Expected right-edge Watch tab to be visible in Story Book mode");
+			}
+			clickGui(input, guiScale, watchBtn.x() + watchBtn.width() / 2, watchBtn.y() + watchBtn.height() / 2);
+			context.waitTicks(4);
+			if (context.computeOnClient(mc -> !((MeltTapeScreen) mc.gui.screen()).storyPlayback().isActive())) {
+				throw new AssertionError("Expected StoryPlaybackOverlay to open from Watch tab");
+			}
+			captureClean(context, input, guiScale, "20-melttape-story-playback");
+			recordVideoBeat(context, "20_story_playback", 3);
+			input.pressKey(InputConstants.KEY_ESCAPE);
+			context.waitTicks(2);
 
 			// Scene 6: Hover timeline dot to pop up Focus Fan, paste Moment into Story Book via "+", then return to "Moments"
 			Rect nodeDot = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
@@ -956,6 +1007,23 @@ public final class MeltTapeClientGameTest implements FabricClientGameTest {
 		zos.putNextEntry(new ZipEntry(name));
 		zos.write(baos.toByteArray());
 		zos.closeEntry();
+	}
+
+	private static void clickSubmenuItem(
+			ClientGameTestContext context,
+			TestInput input,
+			int guiScale,
+			String parentLabel,
+			String childLabel) {
+		int[] parentPt = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+				.contextMenu().findItemCenter(parentLabel).orElseThrow(
+						() -> new AssertionError("Missing parent menu item: " + parentLabel)));
+		input.setCursorPos(parentPt[0] * guiScale, parentPt[1] * guiScale);
+		context.waitTicks(2);
+		int[] childPt = context.computeOnClient(mc -> ((MeltTapeScreen) mc.gui.screen())
+				.contextMenu().findItemCenter(childLabel).orElseThrow(
+						() -> new AssertionError("Missing submenu item: " + childLabel)));
+		clickGui(input, guiScale, childPt[0], childPt[1]);
 	}
 
 	private static void clickGui(TestInput input, int guiScale, int guiX, int guiY) {

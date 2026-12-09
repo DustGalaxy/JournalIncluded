@@ -38,7 +38,8 @@ public final class MeltTapeAddonRegistry {
 			Set<String> badgeStyleIds,
 			Set<String> cardBackSectionIds,
 			Set<String> captureMetadataIds,
-			Set<String> pageActionIds) {
+			Set<String> pageActionIds,
+			Set<String> widgetActionIds) {
 	}
 
 	private final Map<String, MeltTapeAddon> addons = new LinkedHashMap<>();
@@ -52,6 +53,7 @@ public final class MeltTapeAddonRegistry {
 	private final Map<String, CardBackSectionProvider> cardBackProviders = new LinkedHashMap<>();
 	private final Map<String, CaptureMetadataContributor> captureMetadataContributors = new LinkedHashMap<>();
 	private final Map<String, PageContextActionContributor> pageContextActions = new LinkedHashMap<>();
+	private final Map<String, WidgetContextActionContributor> widgetContextActions = new LinkedHashMap<>();
 
 	public MeltTapeAddonRegistry() {
 		registerBuiltInWidgetTypes();
@@ -92,6 +94,7 @@ public final class MeltTapeAddonRegistry {
 		Map<String, CardBackSectionProvider> stagedCardBackProviders = new LinkedHashMap<>();
 		Map<String, CaptureMetadataContributor> stagedCaptureMeta = new LinkedHashMap<>();
 		Map<String, PageContextActionContributor> stagedPageActions = new LinkedHashMap<>();
+		Map<String, WidgetContextActionContributor> stagedWidgetActions = new LinkedHashMap<>();
 
 		MeltTapeAddonRegistrar registrar = new MeltTapeAddonRegistrar() {
 			@Override
@@ -192,6 +195,18 @@ public final class MeltTapeAddonRegistry {
 				}
 				stagedPageActions.put(id, action);
 			}
+
+			@Override
+			public void registerWidgetContextAction(WidgetContextActionContributor action) {
+				if (action == null) {
+					throw new IllegalArgumentException("WidgetContextActionContributor must not be null");
+				}
+				String id = requireNonBlank(action.actionId(), "actionId");
+				if (widgetContextActions.containsKey(id) || stagedWidgetActions.containsKey(id)) {
+					throw new IllegalArgumentException("Duplicate widget context actionId: " + id);
+				}
+				stagedWidgetActions.put(id, action);
+			}
 		};
 
 		addon.onRegister(registrar);
@@ -205,7 +220,8 @@ public final class MeltTapeAddonRegistry {
 				Set.copyOf(stagedBadgeStyles.keySet()),
 				Set.copyOf(stagedCardBackProviders.keySet()),
 				Set.copyOf(stagedCaptureMeta.keySet()),
-				Set.copyOf(stagedPageActions.keySet())));
+				Set.copyOf(stagedPageActions.keySet()),
+				Set.copyOf(stagedWidgetActions.keySet())));
 		this.widgetTypes.putAll(stagedWidgets);
 		this.timelineFilters.putAll(stagedFilters);
 		this.exporters.putAll(stagedExporters);
@@ -214,6 +230,7 @@ public final class MeltTapeAddonRegistry {
 		this.cardBackProviders.putAll(stagedCardBackProviders);
 		this.captureMetadataContributors.putAll(stagedCaptureMeta);
 		this.pageContextActions.putAll(stagedPageActions);
+		this.widgetContextActions.putAll(stagedWidgetActions);
 	}
 
 	private void registerWidgetTypeInternal(WidgetTypeDescriptor descriptor) {
@@ -322,6 +339,10 @@ public final class MeltTapeAddonRegistry {
 		return isComponentEnabled(actionId, AddonOwnership::pageActionIds);
 	}
 
+	private boolean isWidgetActionEnabled(String actionId) {
+		return isComponentEnabled(actionId, AddonOwnership::widgetActionIds);
+	}
+
 	private boolean isComponentEnabled(
 			String componentId,
 			java.util.function.Function<AddonOwnership, Set<String>> extractor) {
@@ -427,6 +448,16 @@ public final class MeltTapeAddonRegistry {
 		List<PageContextActionContributor> list = new ArrayList<>();
 		for (PageContextActionContributor a : this.pageContextActions.values()) {
 			if (isPageActionEnabled(a.actionId())) {
+				list.add(a);
+			}
+		}
+		return Collections.unmodifiableList(list);
+	}
+
+	public synchronized List<WidgetContextActionContributor> widgetContextActions() {
+		List<WidgetContextActionContributor> list = new ArrayList<>();
+		for (WidgetContextActionContributor a : this.widgetContextActions.values()) {
+			if (isWidgetActionEnabled(a.actionId())) {
 				list.add(a);
 			}
 		}

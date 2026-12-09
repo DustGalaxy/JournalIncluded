@@ -26,4 +26,7 @@ public interface MeltTapeAddonRegistrar {
 
 	default void registerPageContextAction(PageContextActionContributor action) {
 	}
+
+	default void registerWidgetContextAction(WidgetContextActionContributor action) {
+	}
 }

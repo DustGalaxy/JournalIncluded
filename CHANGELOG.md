@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.2.0] - 2026-12-09
+
+### Added
+- **Contextual Ink Stamps & Seals**: Automatically stamp photos and pages with the current in-game day, weather, moon phase, and biome, or place custom wax seals and ink stamps with rotatable ink colors.
+- **Decorative Washi Tape**: 8 pixel-art Washi tape patterns with one-click corner attachment (*Both Top Corners*, *Top-Left*, *Top-Right*, *Top Center*) and pattern cycling.
+- **Clip Trimming & Cover Frame Picker**: Trim the start and end of recorded clips directly inside the Moment Preview window and choose any frame as the card cover thumbnail.
+- **Chat Quotes**: Captures recent in-game chat lines when taking a photo or clip so you can paste memorable quotes onto your journal pages in one click.
+- **Fullscreen Lightbox Viewer**: Inspect any photo or clip fullscreen with smooth zoom, panning, frame-by-frame stepping (`,` / `.`), and spread carousel navigation.
+- **Before / After Comparison Slider, Build Timelapse & Ghost Framing**: Compare any two photos with an interactive split-screen slider, stitch multiple spread photos into a timelapse clip, and pin a translucent Ghost Frame HUD overlay while lining up shots in the world.
+- **Story Playback (Watch Mode)**: Launch a clean, distraction-free presentation mode from the right-edge Watch tab with automatic spread turning, clip playback, and adjustable slide speed.
+- **Editor Shortcuts & Tactile Sounds**: Added `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` undo/redo, `Ctrl+D` duplicate, `Delete`/`Backspace` remove, arrow-key nudging (`Shift` for larger steps), plus distinct sounds for stamps, tape, duplication, and removal.
+
+### Improved & Fixed
+- Redesigned page and element right-click menus into compact, icon-annotated flyout submenus with thumbnail previews.
+- Removed the obsolete corner gear badge in favor of per-card Flip Card details.
+- Fixed collapsed mini-book/sign notes expanding when clicking empty space beneath them or when clicking to select/drag them in Edit mode.
+- Frameless sticker images now render cleanly without rectangular drop shadows or text-badge editors.
+
 ## [1.1.1] - 2026-12-06
 
 ### Added

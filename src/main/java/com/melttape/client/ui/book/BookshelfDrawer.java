@@ -512,8 +512,9 @@ public final class BookshelfDrawer {
 					}
 					if (flipAnimator != null) {
 						flipAnimator.trigger(1);
+					} else if (this.onBookOpened == null) {
+						JournalSounds.playPageTurn();
 					}
-					JournalSounds.playPageTurn();
 					return true;
 				}
 			}

@@ -19,10 +19,32 @@ public final class BookToolbarIcons {
 		ERASER,
 		UNDO,
 		COVER_BOOK,
-		PAPER_SHEET
+		PAPER_SHEET,
+		PLAY
 	}
 
 	private BookToolbarIcons() {
+	}
+
+	private static final String[] FLIP_CARD_GLYPH = {
+		"     M  ",
+		" MMMMMM ",
+		"M    M  ",
+		"        ",
+		"  M    M",
+		" MMMMMM ",
+		"  M     "
+	};
+
+	public static void drawFlipCard(GuiDraw graphics, int x, int y, int color) {
+		for (int r = 0; r < FLIP_CARD_GLYPH.length; r++) {
+			String row = FLIP_CARD_GLYPH[r];
+			for (int c = 0; c < row.length(); c++) {
+				if (row.charAt(c) == 'M') {
+					graphics.fill(x + c, y + r, x + c + 1, y + r + 1, color);
+				}
+			}
+		}
 	}
 
 	public static void drawIcon(
@@ -227,6 +249,19 @@ public final class BookToolbarIcons {
 					"OMSSSSSSMO.",
 					".OOOOOOOOO.",
 					"..........."
+			};
+			case PLAY -> new String[] {
+					"..OO.......",
+					"..OHO......",
+					"..OHMO.....",
+					"..OHMMO....",
+					"..OHMMMO...",
+					"..OMMMMMO..",
+					"..OMMMMO...",
+					"..OMMMO....",
+					"..OMMO.....",
+					"..OMO......",
+					"..OO......."
 			};
 		};
 	}

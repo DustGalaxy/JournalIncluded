@@ -17,6 +17,8 @@ import com.melttape.core.media.BossKillTracker;
 import com.melttape.core.media.CaptureSessionCoordinator;
 import com.melttape.core.media.FfmpegLocator;
 import com.melttape.core.storage.CrossInstanceLibrary;
+import com.melttape.core.capture.ChatQuoteBuffer;
+import com.melttape.core.capture.ChatQuoteBuffer.ChatLine;
 import com.melttape.core.storage.DeskNotesPile;
 import com.melttape.core.storage.NearbyPlayer;
 import com.melttape.core.storage.WorldSource;
@@ -60,6 +62,7 @@ public final class ClientCaptureController {
 	private CrossInstanceLibrary library;
 	private CaptureSessionCoordinator coordinator;
 	private DeskNotesPile deskNotesPile;
+	private final ChatQuoteBuffer chatQuoteBuffer = new ChatQuoteBuffer();
 	private boolean wasScoping = false;
 	private long lastCountdownSecond = -1L;
 
@@ -160,6 +163,10 @@ public final class ClientCaptureController {
 
 	public DeskNotesPile deskNotesPile() {
 		return this.deskNotesPile;
+	}
+
+	public ChatQuoteBuffer chatQuoteBuffer() {
+		return this.chatQuoteBuffer;
 	}
 
 	public Optional<Path> resolveFfmpeg() {
@@ -285,6 +292,7 @@ public final class ClientCaptureController {
 		this.coordinator.clearBuffer();
 		this.autoMomentDetector.reset();
 		this.bossKillTracker.reset();
+		this.chatQuoteBuffer.clear();
 		VanillaNoteBridge.resetSignDwell();
 	}
 
@@ -568,6 +576,23 @@ public final class ClientCaptureController {
 		java.util.Map<String, String> armorSnap = ClientArmorBadgeRenderer.capturePlayerArmorSnapshot(client);
 		List<NearbyPlayer> nearbyPlayers = captureNearbyPlayers(client);
 		java.util.Map<String, String> extraFields = new java.util.LinkedHashMap<>();
+		long totalTicks = McCompat.totalWorldDayTicks(client);
+		long dayNumber = (totalTicks / 24000L) + 1L;
+		long timeTicks = Math.floorMod(totalTicks, 24000L);
+		int moonPhase = (int) Math.floorMod(totalTicks / 24000L, 8L);
+		extraFields.put("journal:day", Long.toString(dayNumber));
+		extraFields.put("journal:time_ticks", Long.toString(timeTicks));
+		extraFields.put("journal:weather", McCompat.weatherConditionId(client));
+		extraFields.put("journal:moon", Integer.toString(moonPhase));
+		ClientCaptureController inst = instance;
+		if (inst != null) {
+			List<ChatLine> recentChat = inst.chatQuoteBuffer.recentSnapshot(
+					System.currentTimeMillis(), ChatQuoteBuffer.MAX_SNAPSHOT_LINES);
+			String encodedChat = ChatQuoteBuffer.encodeLines(recentChat);
+			if (!encodedChat.isEmpty()) {
+				extraFields.put("journal:chat", encodedChat);
+			}
+		}
 		for (var contributor : MeltTapeClientMod.addonRegistry().captureMetadataContributors()) {
 			try {
 				contributor.populateExtraFields(extraFields);

@@ -9,13 +9,10 @@ import com.melttape.core.storage.NearbyPlayer;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
 import com.melttape.core.storage.StoryCollection;
 import com.melttape.core.storage.WorldSource;
-import com.melttape.core.timeline.TimelineFilter;
-import com.melttape.core.timeline.TimelineQuery;
 import com.melttape.core.timeline.TimelineQuery.InstanceSource;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,7 +20,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,25 +33,21 @@ public final class AlbumSessionController {
 	public record NormalizedBounds(double x, double y, double width, double height) {
 	}
 
-	public static final double MIN_WIDGET_WIDTH = 0.08;
-	public static final double MIN_WIDGET_HEIGHT = 0.06;
-	public static final double MIN_STICKER_WIDTH = 0.025;
-	public static final double MIN_STICKER_HEIGHT = 0.025;
+	public static final double MIN_WIDGET_WIDTH = WidgetManipulationService.MIN_WIDGET_WIDTH;
+	public static final double MIN_WIDGET_HEIGHT = WidgetManipulationService.MIN_WIDGET_HEIGHT;
+	public static final double MIN_STICKER_WIDTH = WidgetManipulationService.MIN_STICKER_WIDTH;
+	public static final double MIN_STICKER_HEIGHT = WidgetManipulationService.MIN_STICKER_HEIGHT;
 
 	public static double minWidgetWidth(String typeId) {
-		return "sticker".equals(typeId) ? MIN_STICKER_WIDTH : MIN_WIDGET_WIDTH;
+		return WidgetManipulationService.minWidgetWidth(typeId);
 	}
 
 	public static double minWidgetHeight(String typeId) {
-		return "sticker".equals(typeId) ? MIN_STICKER_HEIGHT : MIN_WIDGET_HEIGHT;
+		return WidgetManipulationService.minWidgetHeight(typeId);
 	}
 
-	public static final String ITEM_MODE_BADGE = "badge";
-	public static final String ITEM_MODE_ICON_ONLY = "icon_only";
-	private static final double DEFAULT_BADGE_W = 0.48;
-	private static final double DEFAULT_BADGE_H = 0.12;
-	private static final double DEFAULT_ICON_ONLY_W = 0.11;
-	private static final double DEFAULT_ICON_ONLY_H = 0.09;
+	public static final String ITEM_MODE_BADGE = WidgetManipulationService.ITEM_MODE_BADGE;
+	public static final String ITEM_MODE_ICON_ONLY = WidgetManipulationService.ITEM_MODE_ICON_ONLY;
 
 	public enum ViewMode {
 		MOMENTS,
@@ -71,16 +63,12 @@ public final class AlbumSessionController {
 
 	private final CrossInstanceLibrary library;
 	private final ConfigManager configManager;
-	private Collection<TimelineFilterContributor> addonFilters;
-	private final AtomicInteger widgetSeq = new AtomicInteger(0);
+	private final TimelineFilterService filterService;
+	private final WidgetManipulationService widgetService = new WidgetManipulationService();
 
 	private List<ScrapbookEntryMetadata> allEntries = List.of();
-	private List<ScrapbookEntryMetadata> filteredEntries = List.of();
 	private List<StoryCollection> stories = new ArrayList<>();
 	private final Map<String, Integer> storyPageCounts = new LinkedHashMap<>();
-	private List<WorldSource> distinctWorlds = List.of();
-	private List<InstanceSource> distinctInstances = List.of();
-	private List<NearbyPlayer> distinctNearbyPlayers = List.of();
 
 	private ViewMode viewMode = ViewMode.MOMENTS;
 	private String activeStoryBookId = "";
@@ -91,12 +79,6 @@ public final class AlbumSessionController {
 	private String selectedWidgetId = "";
 	private Tool activeTool = Tool.SELECT;
 
-	private String searchText = "";
-	private boolean favoritesOnly = false;
-	private String activeInstanceFilterId = "";
-	private String activeWorldFilterId = "";
-	private String activePlayerFilterKey = "";
-	private EntryKind activeKindFilter = null;
 	private boolean settingsOpen = false;
 	private boolean dirty = false;
 
@@ -106,7 +88,7 @@ public final class AlbumSessionController {
 			Collection<TimelineFilterContributor> addonFilters) {
 		this.library = Objects.requireNonNull(library, "library must not be null");
 		this.configManager = Objects.requireNonNull(configManager, "configManager must not be null");
-		this.addonFilters = addonFilters != null ? addonFilters : List.of();
+		this.filterService = new TimelineFilterService(addonFilters);
 	}
 
 	public CrossInstanceLibrary library() {
@@ -114,7 +96,7 @@ public final class AlbumSessionController {
 	}
 
 	public void setAddonFilters(Collection<TimelineFilterContributor> addonFilters) {
-		this.addonFilters = addonFilters != null ? addonFilters : List.of();
+		this.filterService.setAddonFilters(addonFilters);
 		recomputeFilteredEntries();
 		ensureFilteredEntrySelection();
 	}
@@ -128,9 +110,7 @@ public final class AlbumSessionController {
 			this.allEntries = this.library.listAllEntries();
 			this.stories = new ArrayList<>(this.library.loadStories());
 			refreshStoryPageCounts();
-			this.distinctWorlds = TimelineQuery.extractDistinctWorlds(this.allEntries);
-			this.distinctInstances = TimelineQuery.extractDistinctInstances(this.allEntries);
-			this.distinctNearbyPlayers = TimelineQuery.extractDistinctNearbyPlayers(this.allEntries);
+			this.filterService.refreshFacets(this.allEntries);
 			recomputeFilteredEntries();
 
 			if (this.viewMode == ViewMode.STORY_BOOK) {
@@ -144,8 +124,9 @@ public final class AlbumSessionController {
 			}
 
 			if (this.selectedEntryId.isEmpty() || findEntry(this.selectedEntryId).isEmpty()) {
-				if (!this.filteredEntries.isEmpty()) {
-					selectEntry(this.filteredEntries.get(this.filteredEntries.size() - 1).id);
+				List<ScrapbookEntryMetadata> filtered = this.filterService.filteredEntries();
+				if (!filtered.isEmpty()) {
+					selectEntry(filtered.get(filtered.size() - 1).id);
 				} else if (!this.allEntries.isEmpty()) {
 					selectEntry(this.allEntries.get(0).id);
 				} else {
@@ -304,7 +285,7 @@ public final class AlbumSessionController {
 	}
 
 	public List<ScrapbookEntryMetadata> filteredEntries() {
-		return this.filteredEntries;
+		return this.filterService.filteredEntries();
 	}
 
 	public List<ScrapbookEntryMetadata> allEntries() {
@@ -355,15 +336,15 @@ public final class AlbumSessionController {
 	}
 
 	public List<WorldSource> distinctWorlds() {
-		return this.distinctWorlds;
+		return this.filterService.distinctWorlds();
 	}
 
 	public List<InstanceSource> distinctInstances() {
-		return this.distinctInstances;
+		return this.filterService.distinctInstances();
 	}
 
 	public List<NearbyPlayer> distinctNearbyPlayers() {
-		return this.distinctNearbyPlayers;
+		return this.filterService.distinctNearbyPlayers();
 	}
 
 	public ViewMode viewMode() {
@@ -419,85 +400,71 @@ public final class AlbumSessionController {
 	}
 
 	public String searchText() {
-		return this.searchText;
+		return this.filterService.searchText();
 	}
 
 	public void setSearchText(String text) {
-		this.searchText = text == null ? "" : text;
+		this.filterService.setSearchText(text);
 		recomputeFilteredEntries();
 	}
 
 	public boolean isFavoritesOnly() {
-		return this.favoritesOnly;
+		return this.filterService.isFavoritesOnly();
 	}
 
 	public void toggleFavoritesOnly() {
-		this.favoritesOnly = !this.favoritesOnly;
+		this.filterService.toggleFavoritesOnly();
 		recomputeFilteredEntries();
 	}
 
 	public String activeInstanceFilterId() {
-		return this.activeInstanceFilterId;
+		return this.filterService.activeInstanceFilterId();
 	}
 
 	public void setActiveInstanceFilterId(String instanceId) {
-		String next = instanceId == null ? "" : instanceId.trim();
-		this.activeInstanceFilterId = this.activeInstanceFilterId.equals(next) ? "" : next;
+		this.filterService.toggleInstanceFilterId(instanceId);
 		recomputeFilteredEntries();
 		ensureFilteredEntrySelection();
 	}
 
 	public String activeWorldFilterId() {
-		return this.activeWorldFilterId;
+		return this.filterService.activeWorldFilterId();
 	}
 
 	public void setActiveWorldFilterId(String worldId) {
-		String next = worldId == null ? "" : worldId.trim();
-		this.activeWorldFilterId = this.activeWorldFilterId.equals(next) ? "" : next;
+		this.filterService.toggleWorldFilterId(worldId);
 		recomputeFilteredEntries();
 		ensureFilteredEntrySelection();
 	}
 
 	public String activePlayerFilterKey() {
-		return this.activePlayerFilterKey;
+		return this.filterService.activePlayerFilterKey();
 	}
 
 	public void setActivePlayerFilter(String playerKey) {
-		String next = playerKey == null ? "" : playerKey.trim();
-		this.activePlayerFilterKey = this.activePlayerFilterKey.equals(next) ? "" : next;
+		this.filterService.togglePlayerFilter(playerKey);
 		recomputeFilteredEntries();
 		ensureFilteredEntrySelection();
 	}
 
 	public EntryKind activeKindFilter() {
-		return this.activeKindFilter;
+		return this.filterService.activeKindFilter();
 	}
 
 	public void cycleKindFilter() {
-		if (this.activeKindFilter == null) {
-			this.activeKindFilter = EntryKind.CLIP;
-		} else if (this.activeKindFilter == EntryKind.CLIP) {
-			this.activeKindFilter = EntryKind.PHOTO;
-		} else {
-			this.activeKindFilter = null;
-		}
+		this.filterService.cycleKindFilter();
 		recomputeFilteredEntries();
 		ensureFilteredEntrySelection();
 	}
 
 	public void clearKindFilter() {
-		this.activeKindFilter = null;
+		this.filterService.clearKindFilter();
 		recomputeFilteredEntries();
 		ensureFilteredEntrySelection();
 	}
 
 	public void clearTimelineFilters() {
-		this.searchText = "";
-		this.favoritesOnly = false;
-		this.activeInstanceFilterId = "";
-		this.activeWorldFilterId = "";
-		this.activePlayerFilterKey = "";
-		this.activeKindFilter = null;
+		this.filterService.clearAll();
 		recomputeFilteredEntries();
 		ensureFilteredEntrySelection();
 	}
@@ -516,32 +483,19 @@ public final class AlbumSessionController {
 	}
 
 	private void ensureFilteredEntrySelection() {
-		if (!this.filteredEntries.isEmpty()
-				&& this.filteredEntries.stream().noneMatch(e -> Objects.equals(e.id, this.selectedEntryId))) {
-			selectEntry(this.filteredEntries.get(this.filteredEntries.size() - 1).id);
+		List<ScrapbookEntryMetadata> filtered = this.filterService.filteredEntries();
+		if (!filtered.isEmpty()
+				&& filtered.stream().noneMatch(e -> Objects.equals(e.id, this.selectedEntryId))) {
+			selectEntry(filtered.get(filtered.size() - 1).id);
 		}
 	}
 
 	public int countEntriesInInstance(String instanceId) {
-		int count = 0;
-		for (ScrapbookEntryMetadata meta : this.allEntries) {
-			String inst = meta.instanceId == null || meta.instanceId.isBlank() ? "default" : meta.instanceId.trim();
-			if (Objects.equals(inst, instanceId)) {
-				count++;
-			}
-		}
-		return count;
+		return this.filterService.countEntriesInInstance(this.allEntries, instanceId);
 	}
 
 	public int countEntriesInWorld(String worldId) {
-		int count = 0;
-		for (ScrapbookEntryMetadata meta : this.allEntries) {
-			String w = meta.world != null ? meta.world.worldId() : "unknown";
-			if (Objects.equals(w, worldId)) {
-				count++;
-			}
-		}
-		return count;
+		return this.filterService.countEntriesInWorld(this.allEntries, worldId);
 	}
 
 	public void toggleWorldExcluded(String worldId) {
@@ -601,221 +555,116 @@ public final class AlbumSessionController {
 	}
 
 	public String nextWidgetId(String prefix) {
-		String safePrefix = (prefix == null || prefix.isBlank()) ? "w" : prefix.trim();
-		String candidate;
-		do {
-			candidate = safePrefix + "_" + this.widgetSeq.incrementAndGet();
-		} while (this.activeBook != null && this.activeBook.containsWidgetOrStrokeId(candidate));
-		return candidate;
+		return this.widgetService.nextWidgetId(this.activeBook, prefix);
 	}
 
 	public void addWidget(int pageIndex, CanvasWidget widget) {
-		CanvasWidget toAdd = widget.copy();
-		if (toAdd.id == null || toAdd.id.isBlank()
-				|| (this.activeBook != null && this.activeBook.containsWidgetOrStrokeId(toAdd.id))) {
-			toAdd.id = nextWidgetId(toAdd.typeId == null || toAdd.typeId.isBlank() ? "w" : toAdd.typeId);
-		}
-		this.activeBook.addWidget(pageIndex, toAdd);
-		this.selectedWidgetId = toAdd.id;
+		CanvasWidget added = this.widgetService.addWidget(this.activeBook, pageIndex, widget);
+		this.selectedWidgetId = added.id;
 		commitBookMutation();
 	}
 
+	public Optional<CanvasWidget> duplicateWidget(int pageIndex, String widgetId) {
+		Optional<CanvasWidget> duplicated = this.widgetService.duplicateWidget(this.activeBook, pageIndex, widgetId);
+		if (duplicated.isPresent()) {
+			this.selectedWidgetId = duplicated.get().id;
+			commitBookMutation();
+		}
+		return duplicated;
+	}
+
 	public static double clampWidgetX(double nx, double width) {
-		double w = Math.max(CanvasWidget.MIN_SIZE, Math.min(CanvasWidget.MAX_SIZE, width));
-		double keep = Math.min(0.10, w * 0.45);
-		return Math.max(Math.max(-0.95, -(w - keep)), Math.min(1.0 - keep, nx));
+		return WidgetManipulationService.clampWidgetX(nx, width);
 	}
 
 	public static double clampWidgetY(double ny, double height) {
-		double h = Math.max(CanvasWidget.MIN_SIZE, Math.min(CanvasWidget.MAX_SIZE, height));
-		double keep = Math.min(0.10, h * 0.45);
-		return Math.max(Math.max(-0.95, -(h - keep)), Math.min(1.0 - keep, ny));
+		return WidgetManipulationService.clampWidgetY(ny, height);
 	}
 
 	public void moveWidget(int pageIndex, String widgetId, double nx, double ny) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		if (this.widgetService.moveWidget(this.activeBook, pageIndex, widgetId, nx, ny)) {
+			this.dirty = true;
 		}
-		CanvasWidget copy = found.get().copy();
-		copy.x = clampWidgetX(nx, copy.width);
-		copy.y = clampWidgetY(ny, copy.height);
-		this.activeBook.updateWidget(pageIndex, copy);
-		this.dirty = true;
 	}
 
 	public static NormalizedBounds calculateCornerResize(
-			double origX,
-			double origY,
-			double origW,
-			double origH,
-			double dxNorm,
-			double dyNorm,
-			boolean dragLeft,
-			boolean dragTop) {
+			double origX, double origY, double origW, double origH,
+			double dxNorm, double dyNorm,
+			boolean dragLeft, boolean dragTop) {
 		return calculateCornerResize(
 				origX, origY, origW, origH, dxNorm, dyNorm, dragLeft, dragTop,
 				MIN_WIDGET_WIDTH, MIN_WIDGET_HEIGHT);
 	}
 
 	public static NormalizedBounds calculateCornerResize(
-			double origX,
-			double origY,
-			double origW,
-			double origH,
-			double dxNorm,
-			double dyNorm,
-			boolean dragLeft,
-			boolean dragTop,
-			double minW,
-			double minH) {
-		double newX;
-		double newW;
-		if (dragLeft) {
-			double right = origX + origW;
-			newX = Math.max(-0.95, Math.min(right - minW, origX + dxNorm));
-			newW = Math.max(minW, Math.min(CanvasWidget.MAX_SIZE, right - newX));
-			if (right - newX > CanvasWidget.MAX_SIZE) {
-				newX = right - CanvasWidget.MAX_SIZE;
-			}
-		} else {
-			newX = origX;
-			newW = Math.max(minW, Math.min(CanvasWidget.MAX_SIZE, origW + dxNorm));
-		}
-		newX = clampWidgetX(newX, newW);
-
-		double newY;
-		double newH;
-		if (dragTop) {
-			double bottom = origY + origH;
-			newY = Math.max(-0.95, Math.min(bottom - minH, origY + dyNorm));
-			newH = Math.max(minH, Math.min(CanvasWidget.MAX_SIZE, bottom - newY));
-			if (bottom - newY > CanvasWidget.MAX_SIZE) {
-				newY = bottom - CanvasWidget.MAX_SIZE;
-			}
-		} else {
-			newY = origY;
-			newH = Math.max(minH, Math.min(CanvasWidget.MAX_SIZE, origH + dyNorm));
-		}
-		newY = clampWidgetY(newY, newH);
-		return new NormalizedBounds(newX, newY, newW, newH);
+			double origX, double origY, double origW, double origH,
+			double dxNorm, double dyNorm,
+			boolean dragLeft, boolean dragTop,
+			double minW, double minH) {
+		return WidgetManipulationService.calculateCornerResize(
+				origX, origY, origW, origH, dxNorm, dyNorm, dragLeft, dragTop, minW, minH);
 	}
 
 	public void resizeWidget(int pageIndex, String widgetId, double nw, double nh) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		if (this.widgetService.resizeWidget(this.activeBook, pageIndex, widgetId, nw, nh)) {
+			this.dirty = true;
 		}
-		CanvasWidget copy = found.get().copy();
-		copy.width = Math.max(minWidgetWidth(copy.typeId), Math.min(CanvasWidget.MAX_SIZE, nw));
-		copy.height = Math.max(minWidgetHeight(copy.typeId), Math.min(CanvasWidget.MAX_SIZE, nh));
-		copy.x = clampWidgetX(copy.x, copy.width);
-		copy.y = clampWidgetY(copy.y, copy.height);
-		this.activeBook.updateWidget(pageIndex, copy);
-		this.dirty = true;
 	}
 
 	public void resizeWidgetBounds(
-			int pageIndex,
-			String widgetId,
-			double nx,
-			double ny,
-			double nw,
-			double nh) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+			int pageIndex, String widgetId, double nx, double ny, double nw, double nh) {
+		if (this.widgetService.resizeWidgetBounds(this.activeBook, pageIndex, widgetId, nx, ny, nw, nh)) {
+			this.dirty = true;
 		}
-		CanvasWidget copy = found.get().copy();
-		double clampedW = Math.max(minWidgetWidth(copy.typeId), Math.min(CanvasWidget.MAX_SIZE, nw));
-		double clampedH = Math.max(minWidgetHeight(copy.typeId), Math.min(CanvasWidget.MAX_SIZE, nh));
-		copy.width = clampedW;
-		copy.height = clampedH;
-		copy.x = clampWidgetX(nx, clampedW);
-		copy.y = clampWidgetY(ny, clampedH);
-		this.activeBook.updateWidget(pageIndex, copy);
-		this.dirty = true;
 	}
 
 	public void updateWidgetText(int pageIndex, String widgetId, String text) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		updateWidgetProperty(pageIndex, widgetId, "text", text == null ? "" : text);
+	}
+
+	public void updateWidgetProperty(int pageIndex, String widgetId, String key, String value) {
+		if (this.widgetService.updateWidgetProperty(this.activeBook, pageIndex, widgetId, key, value)) {
+			commitBookMutation();
 		}
-		CanvasWidget copy = found.get().copy();
-		copy.properties.put("text", text == null ? "" : text);
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
+	}
+
+	public void updateWidgetProperties(int pageIndex, String widgetId, Map<String, String> updates) {
+		if (this.widgetService.updateWidgetProperties(this.activeBook, pageIndex, widgetId, updates)) {
+			commitBookMutation();
+		}
 	}
 
 	public void updatePipNoteTitle(int pageIndex, String widgetId, String title) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
-		}
-		CanvasWidget copy = found.get().copy();
-		copy.properties.put("title", title == null ? "" : title);
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
+		updateWidgetProperty(pageIndex, widgetId, "title", title == null ? "" : title);
 	}
 
 	public void updateWidgetCaption(int pageIndex, String widgetId, String caption) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		if (this.widgetService.updateWidgetCaption(this.activeBook, pageIndex, widgetId, caption)) {
+			commitBookMutation();
 		}
-		CanvasWidget copy = found.get().copy();
-		if (caption == null) {
-			copy.properties.remove("caption");
-		} else {
-			copy.properties.put("caption", caption.trim());
-		}
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
 	}
 
 	public void updateWidgetBackNote(int pageIndex, String widgetId, String note) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		if (this.widgetService.updateWidgetBackNote(this.activeBook, pageIndex, widgetId, note)) {
+			commitBookMutation();
 		}
-		CanvasWidget copy = found.get().copy();
-		if (note == null || note.isBlank()) {
-			copy.properties.remove("backNote");
-		} else {
-			copy.properties.put("backNote", note.trim());
-		}
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
 	}
 
 	public void updateWidgetZoom(int pageIndex, String widgetId, MediaZoomCrop crop) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty() || crop == null) {
-			return;
+		if (this.widgetService.updateWidgetZoom(this.activeBook, pageIndex, widgetId, crop)) {
+			saveActiveBook();
 		}
-		CanvasWidget copy = found.get().copy();
-		crop.writeToProperties(copy.properties);
-		this.activeBook.updateWidget(pageIndex, copy);
-		saveActiveBook();
 	}
 
 	public boolean transferWidgetToPage(int fromPage, int toPage, String widgetId, double nx, double ny) {
-		if (fromPage == toPage || toPage < 0 || toPage >= this.activeBook.pageCount()) {
-			return false;
+		Optional<CanvasWidget> moved = this.widgetService.transferWidgetToPage(
+				this.activeBook, fromPage, toPage, widgetId, nx, ny);
+		if (moved.isPresent()) {
+			this.selectedWidgetId = moved.get().id;
+			this.dirty = true;
+			return true;
 		}
-		Optional<CanvasWidget> found = findWidget(fromPage, widgetId);
-		if (found.isEmpty()) {
-			return false;
-		}
-		CanvasWidget moved = found.get().copy();
-		moved.x = clampWidgetX(nx, moved.width);
-		moved.y = clampWidgetY(ny, moved.height);
-		this.activeBook.removeWidget(fromPage, widgetId);
-		this.activeBook.addWidget(toPage, moved);
-		this.selectedWidgetId = moved.id;
-		this.dirty = true;
-		return true;
+		return false;
 	}
 
 	public void bringWidgetToFront(int pageIndex, String widgetId) {
@@ -839,12 +688,7 @@ public final class AlbumSessionController {
 			return;
 		}
 		for (int p : new int[] {leftPageIndex(), rightPageIndex()}) {
-			Optional<CanvasWidget> found = findWidget(p, this.selectedWidgetId);
-			if (found.isPresent()) {
-				CanvasWidget copy = found.get().copy();
-				copy.rotationDeg += deltaDeg;
-				copy.sanitize();
-				this.activeBook.updateWidget(p, copy);
+			if (this.widgetService.rotateWidget(this.activeBook, p, this.selectedWidgetId, deltaDeg)) {
 				commitBookMutation();
 				return;
 			}
@@ -852,77 +696,37 @@ public final class AlbumSessionController {
 	}
 
 	public void setWidgetRotation(int pageIndex, String widgetId, float rotationDeg) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		if (this.widgetService.setWidgetRotation(this.activeBook, pageIndex, widgetId, rotationDeg)) {
+			this.dirty = true;
 		}
-		CanvasWidget copy = found.get().copy();
-		copy.rotationDeg = rotationDeg;
-		copy.sanitize();
-		this.activeBook.updateWidget(pageIndex, copy);
-		this.dirty = true;
 	}
 
 	public static float snapRotation(float rawDeg) {
-		if (Float.isNaN(rawDeg) || Float.isInfinite(rawDeg)) {
-			return 0.0f;
-		}
-		float normalized = ((rawDeg % 360.0f) + 540.0f) % 360.0f - 180.0f;
-		float[] targets = {-180.0f, -135.0f, -90.0f, -45.0f, 0.0f, 45.0f, 90.0f, 135.0f, 180.0f};
-		for (float target : targets) {
-			if (Math.abs(normalized - target) <= 4.0f) {
-				return target == -180.0f ? 180.0f : target;
-			}
-		}
-		return normalized;
+		return WidgetManipulationService.snapRotation(rawDeg);
 	}
 
 	public void setWidgetFrame(int pageIndex, String widgetId, String frameId) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		if (this.widgetService.setWidgetFrame(this.activeBook, pageIndex, widgetId, frameId)) {
+			commitBookMutation();
 		}
-		CanvasWidget copy = found.get().copy();
-		copy.frameId = frameId == null ? "" : frameId.trim();
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
 	}
 
 	public void togglePipKind(int pageIndex, String widgetId) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		if (this.widgetService.togglePipKind(this.activeBook, pageIndex, widgetId)) {
+			commitBookMutation();
 		}
-		CanvasWidget copy = found.get().copy();
-		String current = copy.properties.getOrDefault("kind", "book");
-		copy.properties.put("kind", "sign".equals(current) ? "book" : "sign");
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
 	}
 
 	public void setItemChipStyle(int pageIndex, String widgetId, String styleId) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		if (this.widgetService.setItemChipStyle(this.activeBook, pageIndex, widgetId, styleId)) {
+			commitBookMutation();
 		}
-		CanvasWidget copy = found.get().copy();
-		copy.frameId = styleId == null || styleId.isBlank() ? "classic" : styleId.trim();
-		if (ITEM_MODE_ICON_ONLY.equalsIgnoreCase(copy.properties.get("displayMode"))) {
-			applyItemChipDisplayMode(copy, ITEM_MODE_BADGE);
-		}
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
 	}
 
 	public void setItemChipDisplayMode(int pageIndex, String widgetId, String displayMode) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		if (this.widgetService.setItemChipDisplayMode(this.activeBook, pageIndex, widgetId, displayMode)) {
+			commitBookMutation();
 		}
-		CanvasWidget copy = found.get().copy();
-		applyItemChipDisplayMode(copy, displayMode);
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
 	}
 
 	public void toggleItemChipDisplayMode(int pageIndex, String widgetId) {
@@ -936,71 +740,14 @@ public final class AlbumSessionController {
 	}
 
 	public void updateItemChipDescription(int pageIndex, String widgetId, String description) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		if (this.widgetService.updateItemChipDescription(this.activeBook, pageIndex, widgetId, description)) {
+			commitBookMutation();
 		}
-		CanvasWidget copy = found.get().copy();
-		String trimmed = description == null ? "" : description.trim();
-		if (trimmed.isEmpty()) {
-			copy.properties.remove("description");
-		} else {
-			copy.properties.put("description", trimmed);
-		}
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
 	}
 
-	public void replaceItemChipData(int pageIndex, String widgetId, java.util.Map<String, String> itemProps) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty() || itemProps == null) {
-			return;
-		}
-		CanvasWidget copy = found.get().copy();
-		copy.properties.remove("itemStackJson");
-		copy.properties.remove("tooltipLines");
-		copy.properties.remove("itemCount");
-		for (java.util.Map.Entry<String, String> entry : itemProps.entrySet()) {
-			if (entry.getKey() != null && !entry.getKey().isBlank() && entry.getValue() != null) {
-				copy.properties.put(entry.getKey().trim(), entry.getValue());
-			}
-		}
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
-	}
-
-	private static void applyItemChipDisplayMode(CanvasWidget copy, String displayMode) {
-		String target = ITEM_MODE_ICON_ONLY.equalsIgnoreCase(displayMode) ? ITEM_MODE_ICON_ONLY : ITEM_MODE_BADGE;
-		String current = ITEM_MODE_ICON_ONLY.equalsIgnoreCase(copy.properties.get("displayMode"))
-				? ITEM_MODE_ICON_ONLY : ITEM_MODE_BADGE;
-		copy.properties.put("displayMode", target);
-		if (target.equals(current)) {
-			return;
-		}
-		if (ITEM_MODE_ICON_ONLY.equals(target)) {
-			copy.properties.put("savedBadgeW", Double.toString(copy.width));
-			copy.properties.put("savedBadgeH", Double.toString(copy.height));
-			copy.width = DEFAULT_ICON_ONLY_W;
-			copy.height = DEFAULT_ICON_ONLY_H;
-		} else {
-			double w = parseDoubleOr(copy.properties.get("savedBadgeW"), DEFAULT_BADGE_W);
-			double h = parseDoubleOr(copy.properties.get("savedBadgeH"), DEFAULT_BADGE_H);
-			copy.width = Math.max(MIN_WIDGET_WIDTH, Math.min(1.0, w));
-			copy.height = Math.max(MIN_WIDGET_HEIGHT, Math.min(1.0, h));
-		}
-		copy.x = clampWidgetX(copy.x, copy.width);
-		copy.y = clampWidgetY(copy.y, copy.height);
-	}
-
-	private static double parseDoubleOr(String raw, double fallback) {
-		if (raw == null || raw.isBlank()) {
-			return fallback;
-		}
-		try {
-			double val = Double.parseDouble(raw.trim());
-			return Double.isFinite(val) ? val : fallback;
-		} catch (NumberFormatException ex) {
-			return fallback;
+	public void replaceItemChipData(int pageIndex, String widgetId, Map<String, String> itemProps) {
+		if (this.widgetService.replaceItemChipData(this.activeBook, pageIndex, widgetId, itemProps)) {
+			commitBookMutation();
 		}
 	}
 
@@ -1095,48 +842,21 @@ public final class AlbumSessionController {
 	}
 
 	public void togglePipNoteCollapsed(int pageIndex, String widgetId) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		if (this.widgetService.togglePipNoteCollapsed(this.activeBook, pageIndex, widgetId)) {
+			commitBookMutation();
 		}
-		CanvasWidget copy = found.get().copy();
-		PipNoteData updated = PipNoteData.fromProperties(copy.properties)
-				.withCollapsed(!"true".equalsIgnoreCase(copy.properties.get("collapsed")));
-		copy.properties.clear();
-		copy.properties.putAll(updated.toProperties());
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
 	}
 
 	public void updatePipNoteData(int pageIndex, String widgetId, PipNoteData data) {
-		if (data == null) {
-			return;
+		if (this.widgetService.updatePipNoteData(this.activeBook, pageIndex, widgetId, data)) {
+			commitBookMutation();
 		}
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
-		}
-		CanvasWidget copy = found.get().copy();
-		copy.properties.clear();
-		copy.properties.putAll(data.toProperties());
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
 	}
 
 	public void setWidgetFrame(int pageIndex, String widgetId, String frameId, String embeddedHash) {
-		Optional<CanvasWidget> found = findWidget(pageIndex, widgetId);
-		if (found.isEmpty()) {
-			return;
+		if (this.widgetService.setWidgetFrameWithHash(this.activeBook, pageIndex, widgetId, frameId, embeddedHash)) {
+			commitBookMutation();
 		}
-		CanvasWidget copy = found.get().copy();
-		copy.frameId = (frameId == null || frameId.isBlank()) ? "polaroid" : frameId.trim();
-		if (embeddedHash != null && !embeddedHash.isBlank()) {
-			copy.properties.put("frameEmbeddedHash", embeddedHash.trim());
-		} else {
-			copy.properties.remove("frameEmbeddedHash");
-		}
-		this.activeBook.updateWidget(pageIndex, copy);
-		commitBookMutation();
 	}
 
 	public void addStroke(int pageIndex, DrawStroke stroke) {
@@ -1257,6 +977,40 @@ public final class AlbumSessionController {
 		persistEntryMetadata(meta);
 	}
 
+	public boolean trimSelectedClip(long startMs, long endMs) {
+		Optional<ScrapbookEntryMetadata> entryOpt = selectedEntry();
+		if (entryOpt.isEmpty()) {
+			return false;
+		}
+		boolean ok = ClipEditService.trimClip(this.library, entryOpt.get(), startMs, endMs);
+		if (ok) {
+			recomputeFilteredEntries();
+		}
+		return ok;
+	}
+
+	public boolean setSelectedClipCoverFrame(long atMs) {
+		Optional<ScrapbookEntryMetadata> entryOpt = selectedEntry();
+		if (entryOpt.isEmpty()) {
+			return false;
+		}
+		boolean ok = ClipEditService.setClipCoverFrame(this.library, entryOpt.get(), atMs);
+		if (ok) {
+			recomputeFilteredEntries();
+		}
+		return ok;
+	}
+
+	public Optional<ScrapbookEntryMetadata> createTimelapseFromPhotos(
+			List<String> photoEntryIds, int fps, String title) {
+		Optional<ScrapbookEntryMetadata> created = ClipEditService.createTimelapseFromPhotos(
+				this.library, this.allEntries, photoEntryIds, fps, title);
+		if (created.isPresent()) {
+			refreshFromLibrary();
+		}
+		return created;
+	}
+
 	public List<StoryCollection> storiesContainingEntry(String entryId) {
 		if (entryId == null || entryId.isBlank()) {
 			return List.of();
@@ -1354,7 +1108,7 @@ public final class AlbumSessionController {
 				nextWidgetId("moment"),
 				typeId,
 				clampedX, clampedY, w, h,
-				-1.5f + ((this.widgetSeq.get() % 5) - 2) * 1.2f,
+				-1.5f + ((this.widgetService.currentSequence() % 5) - 2) * 1.2f,
 				5,
 				"polaroid",
 				java.util.Map.of(
@@ -1545,37 +1299,10 @@ public final class AlbumSessionController {
 	}
 
 	public Optional<CanvasWidget> findWidget(int pageIndex, String widgetId) {
-		if (pageIndex < 0 || pageIndex >= this.activeBook.pageCount()) {
-			return Optional.empty();
-		}
-		for (CanvasWidget widget : this.activeBook.page(pageIndex).widgets) {
-			if (Objects.equals(widget.id, widgetId)) {
-				return Optional.of(widget);
-			}
-		}
-		return Optional.empty();
+		return this.widgetService.findWidget(this.activeBook, pageIndex, widgetId);
 	}
 
 	private void recomputeFilteredEntries() {
-		TimelineFilter.Builder builder = TimelineFilter.builder()
-				.searchText(this.searchText)
-				.excludeWorlds(this.configManager.config().excludedWorlds)
-				.favoritesOnly(this.favoritesOnly)
-				.sortOrder(TimelineFilter.SortOrder.OLDEST_FIRST);
-		if (!this.activeWorldFilterId.isEmpty()) {
-			builder.includeWorld(this.activeWorldFilterId);
-		} else if (!this.configManager.config().includedWorlds.isEmpty()) {
-			builder.includeWorlds(this.configManager.config().includedWorlds);
-		}
-		if (!this.activeInstanceFilterId.isEmpty()) {
-			builder.includeInstance(this.activeInstanceFilterId);
-		}
-		if (!this.activePlayerFilterKey.isEmpty()) {
-			builder.includePlayer(this.activePlayerFilterKey);
-		}
-		if (this.activeKindFilter != null) {
-			builder.kinds(EnumSet.of(this.activeKindFilter));
-		}
-		this.filteredEntries = TimelineQuery.filterAndSort(this.allEntries, builder.build(), this.addonFilters);
+		this.filterService.recompute(this.allEntries, this.configManager.config());
 	}
 }

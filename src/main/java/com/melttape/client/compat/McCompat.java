@@ -22,6 +22,7 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.Screenshot;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -30,6 +31,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.biome.Biome;
 //? if >=26.1 {
 import com.mojang.blaze3d.Blaze3D;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
@@ -266,6 +268,61 @@ public final class McCompat {
 					//? }
 				})
 				.orElse("minecraft:plains");
+	}
+
+	public static long totalWorldDayTicks(Minecraft mc) {
+		if (mc == null || mc.level == null) {
+			return 0L;
+		}
+		//? if >=26.1 {
+		return Math.max(0L, mc.level.getDefaultClockTime());
+		//? } else {
+		/*return Math.max(0L, mc.level.getDayTime());*/
+		//? }
+	}
+
+	public static String weatherConditionId(Minecraft mc) {
+		if (mc == null || mc.level == null) {
+			return "clear_day";
+		}
+		String dim = dimensionId(mc);
+		if ("minecraft:the_nether".equals(dim)) {
+			return "nether";
+		}
+		if ("minecraft:the_end".equals(dim)) {
+			return "end";
+		}
+		long dayTicks = Math.floorMod(totalWorldDayTicks(mc), 24000L);
+		boolean night = dayTicks >= 12542L && dayTicks < 23460L;
+		boolean raining = mc.level.isRaining();
+		boolean thundering = mc.level.isThundering();
+
+		Biome.Precipitation precip = Biome.Precipitation.RAIN;
+		if (mc.player != null) {
+			BlockPos pos = mc.player.blockPosition();
+			Biome biome = mc.level.getBiome(pos).value();
+			//? if >=1.21.3 {
+			precip = biome.getPrecipitationAt(pos, mc.level.getSeaLevel());
+			//? } else {
+			/*precip = biome.getPrecipitationAt(pos);*/
+			//? }
+		}
+
+		if (thundering) {
+			return switch (precip) {
+				case SNOW -> "thunder_snow";
+				case RAIN -> "thunder_rain";
+				case NONE -> "dry_thunder";
+			};
+		}
+		if (raining) {
+			return switch (precip) {
+				case SNOW -> "snow";
+				case RAIN -> "rain";
+				case NONE -> "dry_rain";
+			};
+		}
+		return night ? "clear_night" : "clear_day";
 	}
 
 	public static Component displayInfoTitle(DisplayInfo display) {

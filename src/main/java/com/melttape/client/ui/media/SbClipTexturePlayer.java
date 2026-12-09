@@ -58,6 +58,8 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		volatile int requestedFrameIndex = -1;
 		long playheadMs = 0L;
 		long totalDurationMs = 0L;
+		long loopStartMs = 0L;
+		long loopEndMs = 0L;
 		boolean playing = false;
 		final AtomicBoolean decodeInFlight = new AtomicBoolean(false);
 		final AtomicReference<DecodedFrame> pendingFrame = new AtomicReference<>();
@@ -155,6 +157,16 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		return slot.texture != null ? slot.textureId : null;
 	}
 
+	public void play(String key) {
+		if (key == null || key.isEmpty()) {
+			return;
+		}
+		MediaSlot slot = this.slots.get(key);
+		if (slot != null && slot.clipReader != null && slot.clipReader.frameCount() > 1) {
+			slot.playing = true;
+		}
+	}
+
 	public void pause(String key) {
 		if (key == null || key.isEmpty()) {
 			return;
@@ -241,6 +253,34 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		slot.playing = !slot.playing;
 	}
 
+	public int frameCount(String key) {
+		MediaSlot slot = this.slots.get(key);
+		return slot != null && slot.clipReader != null ? slot.clipReader.frameCount() : 0;
+	}
+
+	public int currentFrameIndex(String key) {
+		MediaSlot slot = this.slots.get(key);
+		if (slot == null || slot.clipReader == null) {
+			return 0;
+		}
+		return slot.currentFrameIndex >= 0 ? slot.currentFrameIndex : 0;
+	}
+
+	public void stepFrame(String key, int delta) {
+		MediaSlot slot = this.slots.get(key);
+		if (slot == null || slot.clipReader == null || slot.clipReader.frameCount() <= 0) {
+			return;
+		}
+		slot.playing = false;
+		int count = slot.clipReader.frameCount();
+		int curIdx = slot.currentFrameIndex >= 0
+				? slot.currentFrameIndex
+				: Math.max(0, slot.clipReader.findFrameIndexAtTime(slot.playheadMs));
+		int nextIdx = Math.clamp(curIdx + delta, 0, count - 1);
+		slot.playheadMs = slot.clipReader.indexEntry(nextIdx).relativeTimestampMs();
+		requestFrameAtPlayhead(slot);
+	}
+
 	public void seekFraction(String key, double fraction) {
 		MediaSlot slot = this.slots.get(key);
 		if (slot == null || slot.clipReader == null || slot.totalDurationMs <= 0L) {
@@ -249,6 +289,57 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		double clamped = Math.max(0.0, Math.min(1.0, fraction));
 		slot.playheadMs = Math.round(clamped * slot.totalDurationMs);
 		requestFrameAtPlayhead(slot);
+	}
+
+	public void setLoopRange(String key, long startMs, long endMs) {
+		if (key == null || key.isEmpty()) {
+			return;
+		}
+		MediaSlot slot = this.slots.get(key);
+		if (slot == null) {
+			return;
+		}
+		long lo = Math.max(0L, Math.min(startMs, endMs));
+		long hi = Math.max(lo, Math.max(startMs, endMs));
+		slot.loopStartMs = lo;
+		slot.loopEndMs = hi;
+		if (hi > lo && (slot.playheadMs < lo || slot.playheadMs > hi)) {
+			slot.playheadMs = lo;
+			requestFrameAtPlayhead(slot);
+		}
+	}
+
+	public void clearLoopRange(String key) {
+		if (key == null || key.isEmpty()) {
+			return;
+		}
+		MediaSlot slot = this.slots.get(key);
+		if (slot != null) {
+			slot.loopStartMs = 0L;
+			slot.loopEndMs = 0L;
+		}
+	}
+
+	public void invalidateClip(String mediaKey, String entryId) {
+		if (mediaKey != null && !mediaKey.isEmpty()) {
+			MediaSlot slot = this.slots.remove(mediaKey);
+			if (slot != null) {
+				disposeSlot(slot);
+			}
+		}
+		invalidateThumbnail(entryId);
+	}
+
+	public void invalidateThumbnail(String entryId) {
+		if (entryId == null || entryId.isBlank()) {
+			return;
+		}
+		MediaSlot thumb = this.thumbSlots.remove(entryId);
+		if (thumb != null) {
+			thumb.pendingFrame.set(null);
+			Minecraft mc = Minecraft.getInstance();
+			releaseSlotTexture(thumb, mc != null ? mc.getTextureManager() : null);
+		}
 	}
 
 	public TexId thumbTextureIdFor(CrossInstanceLibrary library, ScrapbookEntryMetadata entry) {
@@ -355,7 +446,11 @@ public final class SbClipTexturePlayer implements AutoCloseable {
 		for (MediaSlot slot : this.slots.values()) {
 			if (slot.playing && slot.clipReader != null && slot.totalDurationMs > 0L) {
 				slot.playheadMs += step;
-				if (slot.playheadMs > slot.totalDurationMs) {
+				if (slot.loopEndMs > slot.loopStartMs) {
+					if (slot.playheadMs < slot.loopStartMs || slot.playheadMs > slot.loopEndMs) {
+						slot.playheadMs = slot.loopStartMs;
+					}
+				} else if (slot.playheadMs > slot.totalDurationMs) {
 					slot.playheadMs = 0L;
 				}
 				requestFrameAtPlayhead(slot);

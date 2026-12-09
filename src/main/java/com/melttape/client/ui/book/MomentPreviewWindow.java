@@ -7,6 +7,7 @@ import com.melttape.client.ui.media.SbClipTexturePlayer;
 import com.melttape.client.ui.slate.ConfirmDialogOverlay;
 import com.melttape.client.ui.slate.InlineTextEditor;
 import com.melttape.client.ui.slate.SlateTheme;
+import com.melttape.core.media.SbClipTrimmer;
 import com.melttape.core.scrapbook.AlbumSessionController;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
 import com.melttape.core.scrapbook.CanvasWidget;
@@ -45,18 +46,32 @@ public final class MomentPreviewWindow {
 	private int winW = 246;
 	private int winH = 212;
 
+	private enum DragHandle {
+		NONE,
+		PLAYHEAD,
+		TRIM_START,
+		TRIM_END
+	}
+
 	private boolean dragging = false;
 	private double dragOffsetX = 0.0;
 	private double dragOffsetY = 0.0;
-	private boolean scrubbing = false;
+	private DragHandle activeDrag = DragHandle.NONE;
+	private boolean trimMode = false;
+	private String trimEntryId = "";
+	private double trimStartFrac = 0.0;
+	private double trimEndFrac = 1.0;
+	private long coverSavedFeedbackUntilMs = 0L;
 	private String activeMediaKey = "";
 	private final DragPhysicsSpring dragSpring = DragPhysicsSpring.forFloatingWindow();
 	private float openAnimProgress = 1.0f;
 	private long lastNanos = 0L;
 
+	private Runnable onOpenLightbox;
 	private Rect windowRect = new Rect(0, 0, 0, 0);
 	private Rect titleBarRect = new Rect(0, 0, 0, 0);
 	private Rect titleTextRect = new Rect(0, 0, 0, 0);
+	private Rect expandBtnRect = new Rect(0, 0, 0, 0);
 	private Rect prevBtnRect = new Rect(0, 0, 0, 0);
 	private Rect nextBtnRect = new Rect(0, 0, 0, 0);
 	private Rect favBtnRect = new Rect(0, 0, 0, 0);
@@ -64,9 +79,19 @@ public final class MomentPreviewWindow {
 	private Rect mediaRect = new Rect(0, 0, 0, 0);
 	private Rect playBtnRect = new Rect(0, 0, 0, 0);
 	private Rect scrubRect = new Rect(0, 0, 0, 0);
+	private Rect trimStartHandleRect = new Rect(0, 0, 0, 0);
+	private Rect trimEndHandleRect = new Rect(0, 0, 0, 0);
+	private Rect trimModeBtnRect = new Rect(0, 0, 0, 0);
+	private Rect setCoverBtnRect = new Rect(0, 0, 0, 0);
+	private Rect trimApplyBtnRect = new Rect(0, 0, 0, 0);
+	private Rect trimCancelBtnRect = new Rect(0, 0, 0, 0);
 	private Rect noteRect = new Rect(0, 0, 0, 0);
 	private Rect pasteBtnRect = new Rect(0, 0, 0, 0);
 	private Rect deleteBtnRect = new Rect(0, 0, 0, 0);
+
+	public void setOnOpenLightbox(Runnable callback) {
+		this.onOpenLightbox = callback;
+	}
 
 	public boolean isOpen() {
 		return this.open;
@@ -83,14 +108,28 @@ public final class MomentPreviewWindow {
 	public void close() {
 		this.open = false;
 		this.dragging = false;
-		this.scrubbing = false;
+		this.activeDrag = DragHandle.NONE;
+		this.trimMode = false;
+		this.trimStartFrac = 0.0;
+		this.trimEndFrac = 1.0;
 	}
 
 	public void close(SbClipTexturePlayer player) {
 		if (player != null && !this.activeMediaKey.isEmpty()) {
+			player.clearLoopRange(this.activeMediaKey);
 			player.pause(this.activeMediaKey);
 		}
 		close();
+	}
+
+	private void resetTrimState(SbClipTexturePlayer player) {
+		this.trimMode = false;
+		this.trimStartFrac = 0.0;
+		this.trimEndFrac = 1.0;
+		this.activeDrag = DragHandle.NONE;
+		if (player != null && !this.activeMediaKey.isEmpty()) {
+			player.clearLoopRange(this.activeMediaKey);
+		}
 	}
 
 	public void toggle() {
@@ -142,9 +181,10 @@ public final class MomentPreviewWindow {
 
 		ScrapbookEntryMetadata activeEntry = controller.selectedEntry().orElse(null);
 		boolean hasNearby = activeEntry != null && activeEntry.nearbyPlayers != null && !activeEntry.nearbyPlayers.isEmpty();
+		boolean isClip = activeEntry != null && activeEntry.kind == EntryKind.CLIP;
 		this.winW = Math.max(204, Math.min(276, (int) Math.round(screenW * 0.42)));
 		int mediaH = Math.max(88, Math.min(138, (int) Math.round((this.winW - 14) * 9.0 / 16.0)));
-		this.winH = Math.min(screenH - 40, 22 + mediaH + (hasNearby ? 78 : 64));
+		this.winH = Math.min(screenH - 40, 22 + mediaH + (hasNearby ? 78 : 64) + (isClip ? 18 : 0));
 
 		if (!this.positioned) {
 			this.winX = Math.max(12, (screenW - this.winW) / 2);
@@ -205,7 +245,7 @@ public final class MomentPreviewWindow {
 
 		ScrapbookEntryMetadata entry = controller.selectedEntry().orElse(null);
 
-		// Right-side titlebar buttons: < > ★ ✕
+		// Right-side titlebar buttons: ⛶ < > ★ ✕
 		int bx = this.winX + this.winW - 16;
 		int by = this.winY + 4;
 		this.closeBtnRect = new Rect(bx, by, 12, 12);
@@ -215,6 +255,8 @@ public final class MomentPreviewWindow {
 		this.nextBtnRect = new Rect(bx, by, 12, 12);
 		bx -= 13;
 		this.prevBtnRect = new Rect(bx, by, 12, 12);
+		bx -= 14;
+		this.expandBtnRect = entry != null ? new Rect(bx, by, 12, 12) : new Rect(0, 0, 0, 0);
 
 		// Drag grip dots + title
 		int gx = this.winX + 5;
@@ -225,13 +267,18 @@ public final class MomentPreviewWindow {
 			graphics.fill(gx + 3, gy + r * 3, gx + 4, gy + r * 3 + 1, gripCol);
 		}
 
-		int titleMaxW = Math.max(40, this.prevBtnRect.x() - (this.winX + 14) - 4);
+		int titleMaxW = Math.max(40, (entry != null ? this.expandBtnRect.x() : this.prevBtnRect.x()) - (this.winX + 14) - 4);
 		String rawTitle = entry != null
 				? (entry.title.isEmpty() ? entry.id : entry.title)
 				: Component.translatable("melt_tape.tab.moments").getString();
 		String titleStr = SlateTheme.ellipsize(font, rawTitle, titleMaxW);
 		this.titleTextRect = new Rect(this.winX + 13, this.winY + 3, Math.min(titleMaxW, font.width(titleStr) + 6), 14);
 		SlateTheme.drawText(graphics, font, titleStr, this.winX + 14, this.winY + 6, SlateTheme.TEXT_PRIMARY);
+
+		if (entry != null) {
+			SlateTheme.drawCenteredText(graphics, font, "⛶", this.expandBtnRect.x() + 6, by + 2,
+					this.expandBtnRect.contains(mouseX, mouseY) ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_SECONDARY);
+		}
 
 		boolean hasMany = controller.filteredEntries().size() > 1;
 		SlateTheme.drawCenteredText(graphics, font, "‹", this.prevBtnRect.x() + 6, by + 2,
@@ -252,15 +299,27 @@ public final class MomentPreviewWindow {
 			this.mediaRect = new Rect(0, 0, 0, 0);
 			this.playBtnRect = new Rect(0, 0, 0, 0);
 			this.scrubRect = new Rect(0, 0, 0, 0);
+			this.trimStartHandleRect = new Rect(0, 0, 0, 0);
+			this.trimEndHandleRect = new Rect(0, 0, 0, 0);
+			this.trimModeBtnRect = new Rect(0, 0, 0, 0);
+			this.setCoverBtnRect = new Rect(0, 0, 0, 0);
+			this.trimApplyBtnRect = new Rect(0, 0, 0, 0);
+			this.trimCancelBtnRect = new Rect(0, 0, 0, 0);
 			this.noteRect = new Rect(0, 0, 0, 0);
 			this.pasteBtnRect = new Rect(0, 0, 0, 0);
 			this.deleteBtnRect = new Rect(0, 0, 0, 0);
 			this.activeMediaKey = "";
+			this.trimEntryId = "";
+			resetTrimState(player);
 			String empty = SlateTheme.ellipsize(font,
 					Component.translatable("melt_tape.screen.timeline.empty").getString(), this.winW - 20);
 			SlateTheme.drawCenteredText(graphics, font, empty,
 					this.winX + this.winW / 2, this.winY + this.winH / 2 - 4, SlateTheme.TEXT_MUTED);
 			return;
+		}
+		if (!Objects.equals(this.trimEntryId, entry.id)) {
+			this.trimEntryId = entry.id;
+			resetTrimState(player);
 		}
 
 		// 16:9 media preview viewport
@@ -317,16 +376,119 @@ public final class MomentPreviewWindow {
 			graphics.fill(sx, barY + 6, sx + sw, barY + 8, 0x8864748B);
 			double frac = Math.max(0.0, Math.min(1.0, (double) curMs / totMs));
 			int fillW = (int) Math.round(sw * frac);
-			graphics.fill(sx, barY + 6, sx + fillW, barY + 8, SlateTheme.ACCENT_CYAN);
+			if (this.trimMode) {
+				int startX = sx + (int) Math.round(sw * this.trimStartFrac);
+				int endX = sx + (int) Math.round(sw * this.trimEndFrac);
+				if (startX > sx) {
+					graphics.fill(sx, barY + 5, startX, barY + 9, 0xCC090D16);
+				}
+				if (endX < sx + sw) {
+					graphics.fill(endX, barY + 5, sx + sw, barY + 9, 0xCC090D16);
+				}
+				graphics.fill(startX, barY + 6, Math.max(startX + 1, endX), barY + 8, 0xFFF59E0B);
+				this.trimStartHandleRect = new Rect(startX - 3, barY + 2, 6, 10);
+				this.trimEndHandleRect = new Rect(endX - 3, barY + 2, 6, 10);
+				boolean hoverStart = this.trimStartHandleRect.contains(mouseX, mouseY)
+						|| this.activeDrag == DragHandle.TRIM_START;
+				boolean hoverEnd = this.trimEndHandleRect.contains(mouseX, mouseY)
+						|| this.activeDrag == DragHandle.TRIM_END;
+				graphics.fill(startX - 1, barY + 2, startX + 2, barY + 12,
+						hoverStart ? 0xFFFFFFFF : 0xFFF59E0B);
+				graphics.fill(endX - 1, barY + 2, endX + 2, barY + 12,
+						hoverEnd ? 0xFFFFFFFF : 0xFFF59E0B);
+			} else {
+				this.trimStartHandleRect = new Rect(0, 0, 0, 0);
+				this.trimEndHandleRect = new Rect(0, 0, 0, 0);
+				graphics.fill(sx, barY + 6, sx + fillW, barY + 8, SlateTheme.ACCENT_CYAN);
+			}
 			int knobX = Math.max(sx, Math.min(sx + sw - 3, sx + fillW - 1));
 			graphics.fill(knobX, barY + 4, knobX + 3, barY + 10, 0xFFFFFFFF);
 		} else {
 			this.playBtnRect = new Rect(0, 0, 0, 0);
 			this.scrubRect = new Rect(0, 0, 0, 0);
+			this.trimStartHandleRect = new Rect(0, 0, 0, 0);
+			this.trimEndHandleRect = new Rect(0, 0, 0, 0);
 		}
 
 		// Metadata line: date · world · biome
 		int iy = my + mediaH + 5;
+		if (entry.kind == EntryKind.CLIP) {
+			long totMs = Math.max(1L, player.totalDurationMs(this.activeMediaKey) > 0
+					? player.totalDurationMs(this.activeMediaKey) : entry.durationMs);
+			if (!this.trimMode) {
+				int halfW = (mw - 4) / 2;
+				this.trimModeBtnRect = new Rect(mx, iy, halfW, 14);
+				this.setCoverBtnRect = new Rect(mx + halfW + 4, iy, mw - halfW - 4, 14);
+				this.trimApplyBtnRect = new Rect(0, 0, 0, 0);
+				this.trimCancelBtnRect = new Rect(0, 0, 0, 0);
+
+				boolean hoverTrim = this.trimModeBtnRect.contains(mouseX, mouseY);
+				SlateTheme.drawCard(graphics, this.trimModeBtnRect.x(), this.trimModeBtnRect.y(),
+						this.trimModeBtnRect.width(), 14,
+						hoverTrim ? SlateTheme.SURFACE_HOVER : SlateTheme.INPUT_BG,
+						hoverTrim ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE);
+				SlateTheme.drawCenteredText(graphics, font,
+						SlateTheme.ellipsize(font, Component.translatable("melt_tape.clip.trim_mode").getString(),
+								this.trimModeBtnRect.width() - 6),
+						this.trimModeBtnRect.x() + this.trimModeBtnRect.width() / 2, iy + 3,
+						hoverTrim ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY);
+
+				boolean savedFlash = System.currentTimeMillis() < this.coverSavedFeedbackUntilMs;
+				boolean hoverCover = this.setCoverBtnRect.contains(mouseX, mouseY);
+				SlateTheme.drawCard(graphics, this.setCoverBtnRect.x(), this.setCoverBtnRect.y(),
+						this.setCoverBtnRect.width(), 14,
+						hoverCover ? SlateTheme.SURFACE_HOVER : SlateTheme.INPUT_BG,
+						savedFlash ? SlateTheme.ACCENT_CYAN
+								: (hoverCover ? SlateTheme.ACCENT_CYAN : SlateTheme.BORDER_SUBTLE));
+				String coverKey = savedFlash ? "melt_tape.clip.cover_saved" : "melt_tape.clip.set_cover";
+				SlateTheme.drawCenteredText(graphics, font,
+						SlateTheme.ellipsize(font, Component.translatable(coverKey).getString(),
+								this.setCoverBtnRect.width() - 6),
+						this.setCoverBtnRect.x() + this.setCoverBtnRect.width() / 2, iy + 3,
+						savedFlash || hoverCover ? SlateTheme.ACCENT_CYAN : SlateTheme.TEXT_PRIMARY);
+			} else {
+				this.trimModeBtnRect = new Rect(0, 0, 0, 0);
+				this.setCoverBtnRect = new Rect(0, 0, 0, 0);
+				long startMs = Math.round(this.trimStartFrac * totMs);
+				long endMs = Math.round(this.trimEndFrac * totMs);
+				String rangeStr = formatDuration(startMs) + "–" + formatDuration(endMs);
+				int cancelW = Math.max(40, Math.min(54, font.width(
+						Component.translatable("melt_tape.clip.trim_cancel").getString()) + 10));
+				int applyW = Math.max(46, Math.min(62, font.width(
+						Component.translatable("melt_tape.clip.trim_apply").getString()) + 10));
+				this.trimCancelBtnRect = new Rect(mx + mw - cancelW, iy, cancelW, 14);
+				this.trimApplyBtnRect = new Rect(mx + mw - cancelW - applyW - 3, iy, applyW, 14);
+
+				int rangeMaxW = Math.max(20, this.trimApplyBtnRect.x() - mx - 4);
+				SlateTheme.drawText(graphics, font, SlateTheme.ellipsize(font, rangeStr, rangeMaxW),
+						mx, iy + 3, 0xFFF59E0B);
+
+				boolean hoverApply = this.trimApplyBtnRect.contains(mouseX, mouseY);
+				SlateTheme.drawCard(graphics, this.trimApplyBtnRect.x(), this.trimApplyBtnRect.y(),
+						applyW, 14,
+						hoverApply ? SlateTheme.ACCENT_FILL_HOVER : SlateTheme.ACCENT_FILL,
+						SlateTheme.ACCENT_CYAN);
+				SlateTheme.drawCenteredText(graphics, font,
+						SlateTheme.ellipsize(font, Component.translatable("melt_tape.clip.trim_apply").getString(), applyW - 6),
+						this.trimApplyBtnRect.x() + applyW / 2, iy + 3, SlateTheme.TEXT_PRIMARY);
+
+				boolean hoverCancel = this.trimCancelBtnRect.contains(mouseX, mouseY);
+				SlateTheme.drawCard(graphics, this.trimCancelBtnRect.x(), this.trimCancelBtnRect.y(),
+						cancelW, 14,
+						hoverCancel ? SlateTheme.SURFACE_HOVER : SlateTheme.INPUT_BG,
+						hoverCancel ? SlateTheme.DANGER : SlateTheme.BORDER_SUBTLE);
+				SlateTheme.drawCenteredText(graphics, font,
+						SlateTheme.ellipsize(font, Component.translatable("melt_tape.clip.trim_cancel").getString(), cancelW - 6),
+						this.trimCancelBtnRect.x() + cancelW / 2, iy + 3,
+						hoverCancel ? SlateTheme.DANGER : SlateTheme.TEXT_SECONDARY);
+			}
+			iy += 18;
+		} else {
+			this.trimModeBtnRect = new Rect(0, 0, 0, 0);
+			this.setCoverBtnRect = new Rect(0, 0, 0, 0);
+			this.trimApplyBtnRect = new Rect(0, 0, 0, 0);
+			this.trimCancelBtnRect = new Rect(0, 0, 0, 0);
+		}
 		String dateStr = SHORT_DATE.format(Instant.ofEpochMilli(entry.createdEpochMs));
 		String biomeClean = entry.biome != null ? entry.biome.replace("minecraft:", "") : "";
 		String meta = dateStr + " · " + entry.world.displayName()
@@ -424,10 +586,22 @@ public final class MomentPreviewWindow {
 
 		ScrapbookEntryMetadata entry = controller.selectedEntry().orElse(null);
 
+		if (entry != null && this.expandBtnRect.contains(mx, my)) {
+			if (player != null && !this.activeMediaKey.isEmpty()) {
+				player.pause(this.activeMediaKey);
+			}
+			if (this.onOpenLightbox != null) {
+				this.onOpenLightbox.run();
+			}
+			JournalSounds.playClick();
+			return true;
+		}
+
 		if (this.prevBtnRect.contains(mx, my)) {
 			if (player != null && !this.activeMediaKey.isEmpty()) {
 				player.pause(this.activeMediaKey);
 			}
+			resetTrimState(player);
 			stepEntry(controller, -1);
 			JournalSounds.playClick();
 			return true;
@@ -436,6 +610,7 @@ public final class MomentPreviewWindow {
 			if (player != null && !this.activeMediaKey.isEmpty()) {
 				player.pause(this.activeMediaKey);
 			}
+			resetTrimState(player);
 			stepEntry(controller, 1);
 			JournalSounds.playClick();
 			return true;
@@ -462,6 +637,55 @@ public final class MomentPreviewWindow {
 		}
 
 		if (entry.kind == EntryKind.CLIP) {
+			if (this.trimMode) {
+				if (this.trimStartHandleRect.contains(mx, my)) {
+					this.activeDrag = DragHandle.TRIM_START;
+					return true;
+				}
+				if (this.trimEndHandleRect.contains(mx, my)) {
+					this.activeDrag = DragHandle.TRIM_END;
+					return true;
+				}
+				if (this.trimApplyBtnRect.contains(mx, my)) {
+					long totMs = Math.max(1L, player.totalDurationMs(this.activeMediaKey) > 0
+							? player.totalDurationMs(this.activeMediaKey) : entry.durationMs);
+					long startMs = Math.round(this.trimStartFrac * totMs);
+					long endMs = Math.round(this.trimEndFrac * totMs);
+					player.invalidateClip(this.activeMediaKey, entry.id);
+					controller.trimSelectedClip(startMs, endMs);
+					resetTrimState(player);
+					JournalSounds.playClick();
+					return true;
+				}
+				if (this.trimCancelBtnRect.contains(mx, my)) {
+					resetTrimState(player);
+					JournalSounds.playClick();
+					return true;
+				}
+			} else {
+				if (this.trimModeBtnRect.contains(mx, my)) {
+					this.trimMode = true;
+					this.trimEntryId = entry.id;
+					this.trimStartFrac = 0.0;
+					this.trimEndFrac = 1.0;
+					long totMs = Math.max(1L, player.totalDurationMs(this.activeMediaKey) > 0
+							? player.totalDurationMs(this.activeMediaKey) : entry.durationMs);
+					player.setLoopRange(this.activeMediaKey, 0L, totMs);
+					JournalSounds.playClick();
+					return true;
+				}
+				if (this.setCoverBtnRect.contains(mx, my)) {
+					long atMs = player != null ? player.playheadMs(this.activeMediaKey) : 0L;
+					if (controller.setSelectedClipCoverFrame(atMs)) {
+						if (player != null) {
+							player.invalidateThumbnail(entry.id);
+						}
+						this.coverSavedFeedbackUntilMs = System.currentTimeMillis() + 1800L;
+						JournalSounds.playClick();
+					}
+					return true;
+				}
+			}
 			if (this.playBtnRect.contains(mx, my)) {
 				player.togglePlay(this.activeMediaKey);
 				JournalSounds.playClick();
@@ -469,8 +693,11 @@ public final class MomentPreviewWindow {
 			}
 			if (this.scrubRect.contains(mx, my)) {
 				double frac = (mx - this.scrubRect.x()) / Math.max(1.0, this.scrubRect.width());
+				if (this.trimMode) {
+					frac = Math.clamp(frac, this.trimStartFrac, this.trimEndFrac);
+				}
 				player.seekFraction(this.activeMediaKey, frac);
-				this.scrubbing = true;
+				this.activeDrag = DragHandle.PLAYHEAD;
 				return true;
 			}
 		}
@@ -572,18 +799,36 @@ public final class MomentPreviewWindow {
 			clampPosition(screenW, screenH);
 			return true;
 		}
-		if (this.scrubbing && this.scrubRect.width() > 0) {
+		if (this.activeDrag != DragHandle.NONE && this.scrubRect.width() > 0) {
 			double frac = (mx - this.scrubRect.x()) / Math.max(1.0, this.scrubRect.width());
-			player.seekFraction(this.activeMediaKey, frac);
+			long totMs = Math.max(1L, player.totalDurationMs(this.activeMediaKey));
+			if (this.activeDrag == DragHandle.TRIM_START) {
+				this.trimStartFrac = SbClipTrimmer.clampTrimStart(frac, this.trimEndFrac);
+				player.seekFraction(this.activeMediaKey, this.trimStartFrac);
+				player.setLoopRange(this.activeMediaKey,
+						Math.round(this.trimStartFrac * totMs),
+						Math.round(this.trimEndFrac * totMs));
+			} else if (this.activeDrag == DragHandle.TRIM_END) {
+				this.trimEndFrac = SbClipTrimmer.clampTrimEnd(this.trimStartFrac, frac);
+				player.seekFraction(this.activeMediaKey, this.trimEndFrac);
+				player.setLoopRange(this.activeMediaKey,
+						Math.round(this.trimStartFrac * totMs),
+						Math.round(this.trimEndFrac * totMs));
+			} else {
+				if (this.trimMode) {
+					frac = Math.clamp(frac, this.trimStartFrac, this.trimEndFrac);
+				}
+				player.seekFraction(this.activeMediaKey, frac);
+			}
 			return true;
 		}
 		return false;
 	}
 
 	public boolean mouseReleased() {
-		boolean wasActive = this.dragging || this.scrubbing;
+		boolean wasActive = this.dragging || this.activeDrag != DragHandle.NONE;
 		this.dragging = false;
-		this.scrubbing = false;
+		this.activeDrag = DragHandle.NONE;
 		return wasActive;
 	}
 

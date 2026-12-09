@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.melttape.core.scrapbook.AlbumSessionController;
 import com.melttape.core.scrapbook.CanvasWidget;
 import com.melttape.core.scrapbook.ItemBadgeStyle;
 import com.melttape.core.storage.ScrapbookEntryMetadata;
@@ -420,5 +421,73 @@ class MeltTapeAddonRegistryTest {
 		assertTrue(registry.findWidgetType("toggle_widget").isPresent());
 		assertEquals(1, registry.timelineFilters().size());
 		assertEquals(1, registry.cardBackProviders().size());
+	}
+
+	@Test
+	void widgetContextActionsRespectEnableDisableAndDuplicateRejection() {
+		MeltTapeAddonRegistry registry = new MeltTapeAddonRegistry();
+		WidgetContextActionContributor action = new WidgetContextActionContributor() {
+			@Override
+			public String actionId() {
+				return "custom_widget_action";
+			}
+
+			@Override
+			public String labelTranslationKey() {
+				return "custom.widget.action";
+			}
+
+			@Override
+			public boolean isAvailable(AlbumSessionController controller, int pageIndex, CanvasWidget widget) {
+				return widget != null;
+			}
+
+			@Override
+			public void execute(AlbumSessionController controller, int pageIndex, CanvasWidget widget) {
+			}
+		};
+
+		registry.registerAddon(new MeltTapeAddon() {
+			@Override
+			public String addonId() {
+				return "widget_action_addon";
+			}
+
+			@Override
+			public String displayName() {
+				return "Widget Action Addon";
+			}
+
+			@Override
+			public void onRegister(MeltTapeAddonRegistrar registrar) {
+				registrar.registerWidgetContextAction(action);
+			}
+		});
+
+		assertEquals(1, registry.widgetContextActions().size());
+		assertEquals("custom_widget_action", registry.widgetContextActions().get(0).actionId());
+
+		registry.setAddonEnabled("widget_action_addon", false);
+		assertTrue(registry.widgetContextActions().isEmpty());
+
+		registry.setAddonEnabled("widget_action_addon", true);
+		assertEquals(1, registry.widgetContextActions().size());
+
+		assertThrows(IllegalArgumentException.class, () -> registry.registerAddon(new MeltTapeAddon() {
+			@Override
+			public String addonId() {
+				return "duplicate_action_addon";
+			}
+
+			@Override
+			public String displayName() {
+				return "Duplicate Action Addon";
+			}
+
+			@Override
+			public void onRegister(MeltTapeAddonRegistrar registrar) {
+				registrar.registerWidgetContextAction(action);
+			}
+		}));
 	}
 }

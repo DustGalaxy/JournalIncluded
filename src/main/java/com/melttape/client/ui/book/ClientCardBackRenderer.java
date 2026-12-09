@@ -7,7 +7,11 @@ import com.melttape.api.MeltTapeAddonRegistry;
 import com.melttape.client.compat.McCompat.GuiDraw;
 import com.melttape.client.ui.slate.SlateTheme;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
+import com.melttape.core.capture.ChatQuoteBuffer;
+import com.melttape.core.capture.ChatQuoteBuffer.ChatLine;
 import com.melttape.core.scrapbook.CanvasWidget;
+import com.melttape.core.scrapbook.InkStampCatalog;
+import com.melttape.core.scrapbook.InkStampCatalog.IconCell;
 import com.melttape.core.scrapbook.PaperStyle;
 import com.melttape.core.scrapbook.TextWrapHelper;
 import com.melttape.core.scrapbook.TextWrapHelper.WrappedLine;
@@ -60,7 +64,7 @@ public final class ClientCardBackRenderer {
 				hoverFlip ? SlateTheme.withAlpha(accent, 0x33) : SlateTheme.withAlpha(border, 0x22));
 		graphics.outline(flipBtn.x(), flipBtn.y(), flipBtn.width(), flipBtn.height(),
 				hoverFlip ? accent : SlateTheme.withAlpha(border, 0x77));
-		SlateTheme.drawCenteredText(graphics, font, "↻", flipBtn.x() + 6, flipBtn.y() + 2,
+		BookToolbarIcons.drawFlipCard(graphics, flipBtn.x() + 2, flipBtn.y() + 2,
 				hoverFlip ? accent : paper.textMuted());
 
 		int innerX = box.x() + 6;
@@ -111,6 +115,60 @@ public final class ClientCardBackRenderer {
 					y = drawMetaRow(graphics, font, innerX, y, innerW,
 							Component.translatable("melt_tape.card_back.biome").getString(),
 							biome, paper);
+				}
+
+				// Day & Weather context line
+				if (entry.extraFields != null
+						&& (entry.extraFields.containsKey("journal:day")
+								|| entry.extraFields.containsKey("journal:weather"))
+						&& y + 11 <= maxY) {
+					long dayNum = parseLongOr(entry.extraFields.get("journal:day"), 0L);
+					long ticks = parseLongOr(entry.extraFields.get("journal:time_ticks"), 6000L);
+					String weatherId = entry.extraFields.getOrDefault("journal:weather", "clear_day");
+					int moon = (int) parseLongOr(entry.extraFields.get("journal:moon"), 0L);
+					IconCell icon = InkStampCatalog.weatherIconCell(weatherId, moon);
+					ClientInkStampRenderer.drawWeatherIcon(graphics, icon, innerX, y - 1, 10);
+
+					StringBuilder ctx = new StringBuilder();
+					if (dayNum > 0L) {
+						ctx.append(Component.translatable("melt_tape.stamp.day_fmt", dayNum).getString());
+					}
+					if (!weatherId.isBlank()) {
+						if (ctx.length() > 0) {
+							ctx.append(" · ");
+						}
+						ctx.append(Component.translatable(InkStampCatalog.weatherTranslationKey(weatherId)).getString());
+					}
+					if (entry.extraFields.containsKey("journal:time_ticks")) {
+						ctx.append(" · ").append(InkStampCatalog.formatGameClock(ticks));
+					}
+					SlateTheme.drawPaperText(
+							graphics,
+							font,
+							SlateTheme.ellipsize(font, ctx.toString(), Math.max(10, innerW - 13)),
+							innerX + 13,
+							y,
+							paper.textMuted(),
+							paper);
+					y += 11;
+				}
+
+				// Last captured chat quote line
+				if (entry.extraFields != null && entry.extraFields.containsKey("journal:chat") && y + 10 <= maxY) {
+					List<ChatLine> chatLines = ChatQuoteBuffer.decodeLines(entry.extraFields.get("journal:chat"));
+					if (!chatLines.isEmpty()) {
+						ChatLine last = chatLines.get(chatLines.size() - 1);
+						String quoted = "\u201C" + last.displayCompact() + "\u201D";
+						SlateTheme.drawPaperText(
+								graphics,
+								font,
+								SlateTheme.ellipsize(font, quoted, innerW),
+								innerX,
+								y,
+								accent,
+								paper);
+						y += 10;
+					}
 				}
 
 				// Nearby players row
@@ -253,5 +311,16 @@ public final class ClientCardBackRenderer {
 			}
 		}
 		return sb.toString();
+	}
+
+	private static long parseLongOr(String raw, long fallback) {
+		if (raw == null || raw.isBlank()) {
+			return fallback;
+		}
+		try {
+			return Long.parseLong(raw.trim());
+		} catch (NumberFormatException ex) {
+			return fallback;
+		}
 	}
 }
