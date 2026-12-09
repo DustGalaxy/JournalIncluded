@@ -30,6 +30,7 @@ import com.melttape.core.scrapbook.BookLayoutCalculator;
 import com.melttape.core.scrapbook.BookLayoutCalculator.BookResizeCorner;
 import com.melttape.core.scrapbook.BookLayoutCalculator.DraftCLayout;
 import com.melttape.core.scrapbook.BookLayoutCalculator.Rect;
+import com.melttape.core.scrapbook.CanvasBook;
 import com.melttape.core.scrapbook.CanvasWidget;
 import com.melttape.core.scrapbook.DragPhysicsSpring;
 import com.melttape.core.scrapbook.PaperStyle;
@@ -100,6 +101,7 @@ public final class MeltTapeScreen extends Screen {
 	private boolean bookShelved = false;
 	private float bookScaleW = MeltTapeConfig.DEFAULT_BOOK_SCALE;
 	private float bookScaleH = MeltTapeConfig.DEFAULT_BOOK_SCALE;
+	private CanvasBook lastSyncedBook = null;
 	private boolean draggingBook = false;
 	private double bookDragStartMouseX = 0.0;
 	private double bookDragStartMouseY = 0.0;
@@ -218,19 +220,27 @@ public final class MeltTapeScreen extends Screen {
 		return this.controller.activeStoryBookId();
 	}
 
+	private void syncBookScaleFromActiveBook() {
+		CanvasBook active = this.controller.activeBook();
+		if (this.resizingCorner == BookResizeCorner.NONE && active != this.lastSyncedBook) {
+			this.lastSyncedBook = active;
+			this.bookScaleW = this.controller.activeBookScaleW();
+			this.bookScaleH = this.controller.activeBookScaleH();
+		}
+	}
+
 	@Override
 	protected void init() {
 		super.init();
 		MeltTapeConfig cfg = MeltTapeClientMod.configManager().config();
 		SlateTheme.apply(cfg.uiTheme);
-		this.bookScaleW = cfg.bookScaleW;
-		this.bookScaleH = cfg.bookScaleH;
 		if (!this.sessionInitialized) {
 			this.sessionInitialized = true;
 			this.bookShelved = cfg.lastBookShelved;
 			this.controller.refreshFromLibrary();
 			this.controller.restoreLastOpenedStory(cfg.lastOpenedStoryId, cfg.lastOpenedSpreadIndex);
 		}
+		syncBookScaleFromActiveBook();
 		this.timelinePanel.setOnOpenMomentPreview(this.momentPreviewWindow::open);
 		this.bookPanel.setOnOpenLightbox(this.lightbox::openSpread);
 		this.bookPanel.setOnStartStoryPlayback(() -> {
@@ -254,8 +264,10 @@ public final class MeltTapeScreen extends Screen {
 			this.recenteringBook = false;
 			this.bookDragSpring.reset();
 			this.bookCoverAnimator.triggerOpen(true);
+			syncBookScaleFromActiveBook();
 			persistLastOpenedBookState();
 		});
+		syncBookScaleFromActiveBook();
 		this.layout = BookLayoutCalculator.calculate(
 				this.width, this.height, this.bookOffsetX, this.bookOffsetY, this.bookScaleW, this.bookScaleH);
 		if (!this.hasPlayedOpenAnim) {
@@ -315,6 +327,7 @@ public final class MeltTapeScreen extends Screen {
 		this.storyPlayback.tick(dt, this.controller, this.clipPlayer, this.musicPlayer, this.flipAnimator);
 		this.bookPanel.setPresentationMode(this.storyPlayback.isActive());
 
+		syncBookScaleFromActiveBook();
 		this.layout = BookLayoutCalculator.calculate(
 				this.width, this.height, this.bookOffsetX, this.bookOffsetY, this.bookScaleW, this.bookScaleH);
 		this.bookDragSpring.update(dtSec, this.draggingBook, this.layout.bookCover().x());
@@ -634,10 +647,7 @@ public final class MeltTapeScreen extends Screen {
 				if (doubleClick) {
 					this.bookScaleW = MeltTapeConfig.DEFAULT_BOOK_SCALE;
 					this.bookScaleH = MeltTapeConfig.DEFAULT_BOOK_SCALE;
-					MeltTapeConfig cfg = MeltTapeClientMod.configManager().config();
-					cfg.bookScaleW = this.bookScaleW;
-					cfg.bookScaleH = this.bookScaleH;
-					MeltTapeClientMod.configManager().save();
+					this.controller.setActiveBookScale(this.bookScaleW, this.bookScaleH);
 					this.layout = BookLayoutCalculator.calculate(
 							this.width, this.height, this.bookOffsetX, this.bookOffsetY, this.bookScaleW, this.bookScaleH);
 					JournalSounds.playPageTurn();
@@ -772,10 +782,7 @@ public final class MeltTapeScreen extends Screen {
 		}
 		if (this.resizingCorner != BookResizeCorner.NONE) {
 			this.resizingCorner = BookResizeCorner.NONE;
-			MeltTapeConfig cfg = MeltTapeClientMod.configManager().config();
-			cfg.bookScaleW = this.bookScaleW;
-			cfg.bookScaleH = this.bookScaleH;
-			MeltTapeClientMod.configManager().save();
+			this.controller.setActiveBookScale(this.bookScaleW, this.bookScaleH);
 			return true;
 		}
 		if (this.draggingBook) {

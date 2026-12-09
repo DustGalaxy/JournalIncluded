@@ -13,6 +13,8 @@ import java.util.Set;
 public final class CanvasBook {
 	public String coverStyleId = "";
 	public String paperStyleId = "";
+	public float bookScaleW = 1.0f;
+	public float bookScaleH = 1.0f;
 	public List<ScrapbookPage> pages = new ArrayList<>();
 
 	public CanvasBook() {
@@ -213,6 +215,8 @@ public final class CanvasBook {
 		CanvasBook copy = new CanvasBook();
 		copy.coverStyleId = this.coverStyleId;
 		copy.paperStyleId = this.paperStyleId;
+		copy.bookScaleW = this.bookScaleW;
+		copy.bookScaleH = this.bookScaleH;
 		copy.pages.clear();
 		for (ScrapbookPage page : this.pages) {
 			if (page != null) {
@@ -251,6 +255,8 @@ public final class CanvasBook {
 	public void sanitize() {
 		this.coverStyleId = this.coverStyleId == null ? "" : this.coverStyleId.trim();
 		this.paperStyleId = this.paperStyleId == null ? "" : this.paperStyleId.trim();
+		this.bookScaleW = sanitizeScale(this.bookScaleW);
+		this.bookScaleH = sanitizeScale(this.bookScaleH);
 		List<ScrapbookPage> cleaned = new ArrayList<>();
 		if (this.pages != null) {
 			for (ScrapbookPage page : this.pages) {
@@ -293,6 +299,13 @@ public final class CanvasBook {
 			}
 		}
 		this.pages = cleaned;
+	}
+
+	private static float sanitizeScale(float raw) {
+		if (!Float.isFinite(raw) || raw <= 0.0f) {
+			return 1.0f;
+		}
+		return Math.max(BookLayoutCalculator.MIN_BOOK_SCALE, Math.min(BookLayoutCalculator.MAX_BOOK_SCALE, raw));
 	}
 
 	private static int maxZIndex(ScrapbookPage page) {

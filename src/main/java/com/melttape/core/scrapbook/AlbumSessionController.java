@@ -363,6 +363,24 @@ public final class AlbumSessionController {
 		return this.activeBook;
 	}
 
+	public float activeBookScaleW() {
+		return this.activeBook != null ? this.activeBook.bookScaleW : 1.0f;
+	}
+
+	public float activeBookScaleH() {
+		return this.activeBook != null ? this.activeBook.bookScaleH : 1.0f;
+	}
+
+	public void setActiveBookScale(float scaleW, float scaleH) {
+		if (this.activeBook == null) {
+			return;
+		}
+		this.activeBook.bookScaleW = scaleW;
+		this.activeBook.bookScaleH = scaleH;
+		this.activeBook.sanitize();
+		saveActiveBook();
+	}
+
 	public int spreadIndex() {
 		return this.spreadIndex;
 	}
